@@ -111,7 +111,7 @@ class Heap {
         const l = 2 * i + 1, r = l + 1;
         let m = i, mk = lk;
         if (l < k.length && k[l] < mk) { m = l; mk = k[l]; }
-        if (r < k.length && k[r] < mk) { m = r; mk = k[r]; }
+        if (r < k.length && k[r] < mk) m = r;
         if (m === i) break;
         k[i] = k[m]; v[i] = v[m]; i = m;
       }

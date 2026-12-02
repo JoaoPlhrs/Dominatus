@@ -1,0 +1,1212 @@
+// Renderizador do mapa em Canvas 2D. Nenhum território vira elemento DOM:
+// os contornos são Path2D em unidades do mapa, agrupados por dono, com
+// texturas de mosaico por cima. Também faz o teste de clique, a câmera
+// (arrastar, roda do mouse, pinça) e as animações de troca de dono.
+import { FACTION_STYLES } from '../game/config/factions';
+import type { BuildingType } from '../game/config/buildings';
+import type { Game } from '../game/engine/core';
+import { otherSide, type Sector } from '../game/map/graph';
+import { sectorUsable } from '../game/systems/disputes';
+import { isEntrepot } from '../game/systems/trade';
+import { drawGlyph, type GlyphId } from './glyphs';
+import { landOverlayTile, patternTile, seaTile, TESS } from './textures';
+
+export type ViewMode = 'normal' | 'spawn' | 'dispute' | 'trade' | 'menu';
+
+export interface ViewUI {
+  mode: ViewMode;
+  selected: number;
+  disputeTarget: number;
+  sectorId: string;
+  tradeFrom: number;
+  showLabels: boolean;
+  reducedMotion: boolean;
+}
+
+export interface ViewCallbacks {
+  onHover?: (t: number, x: number, y: number) => void;
+  onClick?: (t: number, sectorId: string | null) => void;
+  onCamera?: () => void;
+}
+
+const NEUTRAL = '#D6CCB6';
+const NEUTRAL_INK = '#7A6E59';
+const INERT = '#8D8574';
+const GOLD = '#E2B64A';
+const INK = '#16110D';
+
+interface FlipAnim { t: number; start: number; from: string; to: string; fromStyle: number; ox: number; oy: number }
+interface MarkerGeom { len: number[]; total: number }
+
+const BUILD_ORDER: BuildingType[] = ['urban_center', 'commercial_hub', 'land_base', 'naval_base', 'air_base', 'city_defense'];
+
+export class MapView {
+  readonly canvas: HTMLCanvasElement;
+  private g: CanvasRenderingContext2D;
+  private game: Game | null = null;
+  private human = -1;
+  private ui: ViewUI = { mode: 'normal', selected: -1, disputeTarget: -1, sectorId: '', tradeFrom: -1, showLabels: true, reducedMotion: false };
+  private cb: ViewCallbacks;
+  timeFn: () => number = () => this.game?.state.timeS ?? 0;
+
+  // câmera: centro em unidades do mapa e escala (px CSS por unidade)
+  cx = 0;
+  cy = 0;
+  scale = 0.1;
+  private minScale = 0.01;
+  private maxScale = 4;
+  private w = 0;
+  private h = 0;
+  private dpr = 1;
+  private fly: { from: [number, number, number]; to: [number, number, number]; start: number; dur: number } | null = null;
+  private lastMove = 0;
+  drift = false;
+  /** deslocamento horizontal da deriva, em pixels de tela (abre espaço para a placa do menu) */
+  driftShift = 0;
+
+  // geometria
+  private paths: Path2D[] = [];
+  private landAll: Path2D | null = null;
+  /** contorno da projeção: o "painel" do mosaico */
+  private panel: Path2D | null = null;
+  private grid: number[][] = [];
+  private gridN = 48;
+  private hitCtx: CanvasRenderingContext2D;
+
+  // estado derivado de posse (recalculado quando muda)
+  private ownerSig = -1;
+  private owners: Int16Array = new Int16Array(0);
+  private groupPaths = new Map<number, Path2D>();
+  private frontier: Path2D | null = null;
+  private flips: FlipAnim[] = [];
+
+  // texturas
+  private overlay: CanvasPattern | null = null;
+  private sea: CanvasPattern | null = null;
+  private patterns = new Map<number, CanvasPattern | null>();
+  private seaCache: HTMLCanvasElement;
+  /** terra (cores, padrões, película e contornos), refeita só quando a vista ou a posse muda */
+  private landCache: HTMLCanvasElement;
+  private landKey = '';
+  private seaKey = '';
+  private markerGeom = new Map<string, MarkerGeom>();
+  private textW = new Map<string, number>();
+
+  private raf = 0;
+  private dirty = true;
+  private pointers = new Map<number, { x: number; y: number }>();
+  private dragStart: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
+  private pinch: { d: number; scale: number; mx: number; my: number } | null = null;
+  private hoverT = -1;
+  private destroyed = false;
+  private ro: ResizeObserver;
+
+  constructor(canvas: HTMLCanvasElement, cb: ViewCallbacks = {}) {
+    this.canvas = canvas;
+    this.g = canvas.getContext('2d', { alpha: false })!;
+    this.cb = cb;
+    this.hitCtx = document.createElement('canvas').getContext('2d')!;
+    this.seaCache = document.createElement('canvas');
+    this.landCache = document.createElement('canvas');
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(canvas);
+    this.resize();
+    this.bindInput();
+    this.makeTextures();
+    const loop = () => {
+      if (this.destroyed) return;
+      this.frame();
+      this.raf = requestAnimationFrame(loop);
+    };
+    this.raf = requestAnimationFrame(loop);
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    cancelAnimationFrame(this.raf);
+    this.ro.disconnect();
+    this.unbind();
+  }
+
+  private makeTextures(): void {
+    const g = this.g;
+    this.overlay = g.createPattern(landOverlayTile(), 'repeat');
+    this.sea = g.createPattern(seaTile(), 'repeat');
+    FACTION_STYLES.forEach((st, i) => {
+      const tile = patternTile(st.pattern, st.ink, 0.5);
+      this.patterns.set(i, tile ? g.createPattern(tile, 'repeat') : null);
+    });
+  }
+
+  setGame(game: Game | null, human = -1): void {
+    this.game = game;
+    this.human = human;
+    this.ownerSig = -1;
+    this.flips = [];
+    this.markerGeom.clear();
+    this.seaKey = '';
+    if (!game) return;
+    const map = game.map;
+    this.paths = map.territories.map((t) => {
+      const p = new Path2D();
+      for (const r of t.rings) {
+        p.moveTo(r[0], r[1]);
+        for (let i = 2; i < r.length; i += 2) p.lineTo(r[i], r[i + 1]);
+        p.closePath();
+      }
+      return p;
+    });
+    const all = new Path2D();
+    for (const p of this.paths) all.addPath(p);
+    this.landAll = all;
+    const ol = map.outline;
+    if (ol && ol.length >= 6) {
+      const pp = new Path2D();
+      pp.moveTo(ol[0], ol[1]);
+      for (let i = 2; i < ol.length; i += 2) pp.lineTo(ol[i], ol[i + 1]);
+      pp.closePath();
+      this.panel = pp;
+    } else {
+      const pp = new Path2D();
+      pp.rect(0, 0, map.width, map.height);
+      this.panel = pp;
+    }
+    // grade para o teste de clique
+    const N = this.gridN;
+    this.grid = Array.from({ length: N * N }, () => []);
+    map.territories.forEach((t, i) => {
+      const [x0, y0, x1, y1] = t.bbox;
+      const gx0 = Math.max(0, Math.floor((x0 / map.width) * N)), gx1 = Math.min(N - 1, Math.floor((x1 / map.width) * N));
+      const gy0 = Math.max(0, Math.floor((y0 / map.height) * N)), gy1 = Math.min(N - 1, Math.floor((y1 / map.height) * N));
+      for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) this.grid[gy * N + gx].push(i);
+    });
+    this.fitAll(false);
+  }
+
+  setUI(ui: Partial<ViewUI>): void {
+    this.ui = { ...this.ui, ...ui };
+    this.dirty = true;
+  }
+
+  // ------------------------------------------------------------ câmera
+
+  private resize(): void {
+    const r = this.canvas.getBoundingClientRect();
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.w = Math.max(1, r.width);
+    this.h = Math.max(1, r.height);
+    this.canvas.width = Math.round(this.w * this.dpr);
+    this.canvas.height = Math.round(this.h * this.dpr);
+    this.seaCache.width = this.canvas.width;
+    this.seaCache.height = this.canvas.height;
+    this.landCache.width = this.canvas.width;
+    this.landCache.height = this.canvas.height;
+    this.landKey = '';
+    this.seaKey = '';
+    if (this.game) this.updateLimits();
+    this.dirty = true;
+  }
+
+  private updateLimits(): void {
+    if (!this.game) return;
+    const m = this.game.map;
+    const fit = Math.min(this.w / (m.width * 1.06), this.h / (m.height * 1.06));
+    this.minScale = fit * 0.85;
+    this.maxScale = fit * 28;
+    this.scale = Math.min(this.maxScale, Math.max(this.minScale, this.scale));
+  }
+
+  fitAll(animate = true): void {
+    if (!this.game) return;
+    this.updateLimits();
+    const m = this.game.map;
+    const s = Math.min(this.w / (m.width * 1.06), this.h / (m.height * 1.06));
+    this.go(m.width / 2, m.height / 2, s, animate);
+  }
+
+  /**
+   * Centraliza um território com os arredores à vista. Se a vista atual já
+   * estiver mais próxima e o território couber nela, mantém o zoom.
+   */
+  focus(t: number, animate = true): void {
+    if (!this.game) return;
+    const m = this.game.map;
+    const info = m.territories[t];
+    const [x0, y0, x1, y1] = info.bbox;
+    const bw = Math.max(x1 - x0, m.width * 0.08);
+    const bh = Math.max(y1 - y0, m.height * 0.08);
+    const s = Math.min(this.w / (bw * 3.4), this.h / (bh * 3.4), this.maxScale * 0.5);
+    const fits = Math.min(this.w / ((x1 - x0) * 1.4), this.h / ((y1 - y0) * 1.4));
+    const target = this.scale > s && this.scale <= fits ? this.scale : s;
+    this.go(info.lx, info.ly, target, animate);
+  }
+
+  centerOn(x: number, y: number): void {
+    this.go(x, y, this.scale, true);
+  }
+
+  private go(x: number, y: number, s: number, animate: boolean): void {
+    s = Math.min(this.maxScale, Math.max(this.minScale, s));
+    if (!animate || this.ui.reducedMotion) {
+      this.cx = x; this.cy = y; this.scale = s; this.fly = null;
+      this.moved();
+      return;
+    }
+    this.fly = { from: [this.cx, this.cy, this.scale], to: [x, y, s], start: performance.now(), dur: 650 };
+  }
+
+  panBy(dx: number, dy: number): void {
+    this.fly = null;
+    this.cx += dx / this.scale;
+    this.cy += dy / this.scale;
+    this.clampCenter();
+    this.moved();
+  }
+
+  zoomAt(factor: number, sx = this.w / 2, sy = this.h / 2): void {
+    this.fly = null;
+    const [mx, my] = this.toMap(sx, sy);
+    const ns = Math.min(this.maxScale, Math.max(this.minScale, this.scale * factor));
+    this.scale = ns;
+    // mantém o ponto sob o cursor
+    this.cx = mx - (sx - this.w / 2) / ns;
+    this.cy = my - (sy - this.h / 2) / ns;
+    this.clampCenter();
+    this.moved();
+  }
+
+  private clampCenter(): void {
+    if (!this.game) return;
+    const m = this.game.map;
+    this.cx = Math.min(m.width, Math.max(0, this.cx));
+    this.cy = Math.min(m.height, Math.max(0, this.cy));
+  }
+
+  private moved(): void {
+    this.lastMove = performance.now();
+    this.dirty = true;
+    this.cb.onCamera?.();
+  }
+
+  toMap(sx: number, sy: number): [number, number] {
+    return [(sx - this.w / 2) / this.scale + this.cx, (sy - this.h / 2) / this.scale + this.cy];
+  }
+
+  toScreen(mx: number, my: number): [number, number] {
+    return [(mx - this.cx) * this.scale + this.w / 2, (my - this.cy) * this.scale + this.h / 2];
+  }
+
+  viewBox(): [number, number, number, number] {
+    const [x0, y0] = this.toMap(0, 0);
+    const [x1, y1] = this.toMap(this.w, this.h);
+    return [x0, y0, x1, y1];
+  }
+
+  // ------------------------------------------------------------ entrada
+
+  private handlers: Array<[string, EventListener, AddEventListenerOptions?]> = [];
+
+  private bindInput(): void {
+    const c = this.canvas;
+    const on = (type: string, fn: EventListener, opts?: AddEventListenerOptions) => {
+      c.addEventListener(type, fn, opts);
+      this.handlers.push([type, fn, opts]);
+    };
+    on('pointerdown', (e) => this.onDown(e as PointerEvent));
+    on('pointermove', (e) => this.onMove(e as PointerEvent));
+    on('pointerup', (e) => this.onUp(e as PointerEvent));
+    on('pointercancel', (e) => this.onUp(e as PointerEvent, true));
+    on('pointerleave', () => { if (!this.pointers.size) this.setHover(-1, 0, 0); });
+    on('wheel', (e) => {
+      const ev = e as WheelEvent;
+      if (this.ui.mode === 'menu') return;
+      ev.preventDefault();
+      const r = c.getBoundingClientRect();
+      const k = Math.exp(-ev.deltaY * (ev.deltaMode === 1 ? 0.05 : 0.0016));
+      this.zoomAt(k, ev.clientX - r.left, ev.clientY - r.top);
+    }, { passive: false });
+  }
+
+  private unbind(): void {
+    for (const [t, f, o] of this.handlers) this.canvas.removeEventListener(t, f, o);
+    this.handlers = [];
+  }
+
+  private local(e: PointerEvent): [number, number] {
+    const r = this.canvas.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+
+  private onDown(e: PointerEvent): void {
+    if (this.ui.mode === 'menu') return;
+    this.canvas.setPointerCapture(e.pointerId);
+    const [x, y] = this.local(e);
+    this.pointers.set(e.pointerId, { x, y });
+    if (this.pointers.size === 1) {
+      this.dragStart = { x, y, cx: this.cx, cy: this.cy, moved: false };
+    } else if (this.pointers.size === 2) {
+      const [a, b] = [...this.pointers.values()];
+      const [mx, my] = this.toMap((a.x + b.x) / 2, (a.y + b.y) / 2);
+      this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), scale: this.scale, mx, my };
+      if (this.dragStart) this.dragStart.moved = true;
+    }
+  }
+
+  private onMove(e: PointerEvent): void {
+    const [x, y] = this.local(e);
+    if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, { x, y });
+    if (this.pinch && this.pointers.size >= 2) {
+      const [a, b] = [...this.pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const ns = Math.min(this.maxScale, Math.max(this.minScale, this.pinch.scale * (d / Math.max(1, this.pinch.d))));
+      this.scale = ns;
+      const sx = (a.x + b.x) / 2, sy = (a.y + b.y) / 2;
+      this.cx = this.pinch.mx - (sx - this.w / 2) / ns;
+      this.cy = this.pinch.my - (sy - this.h / 2) / ns;
+      this.clampCenter();
+      this.moved();
+      return;
+    }
+    const ds = this.dragStart;
+    if (ds && this.pointers.size === 1) {
+      const dx = x - ds.x, dy = y - ds.y;
+      if (!ds.moved && Math.hypot(dx, dy) > 5) ds.moved = true;
+      if (ds.moved) {
+        this.fly = null;
+        this.cx = ds.cx - dx / this.scale;
+        this.cy = ds.cy - dy / this.scale;
+        this.clampCenter();
+        this.moved();
+        this.canvas.style.cursor = 'grabbing';
+      }
+      return;
+    }
+    if (this.ui.mode === 'menu') return;
+    const [mx, my] = this.toMap(x, y);
+    this.setHover(this.hitTest(mx, my), x, y);
+  }
+
+  private onUp(e: PointerEvent, cancel = false): void {
+    const ds = this.dragStart;
+    const [x, y] = this.local(e);
+    this.pointers.delete(e.pointerId);
+    if (this.pointers.size < 2) this.pinch = null;
+    if (this.pointers.size === 0) {
+      this.canvas.style.cursor = '';
+      this.dragStart = null;
+      if (ds && !ds.moved && !cancel) {
+        const [mx, my] = this.toMap(x, y);
+        const sec = this.ui.mode === 'dispute' ? this.sectorAt(x, y) : null;
+        this.cb.onClick?.(this.hitTest(mx, my), sec);
+      }
+    }
+  }
+
+  private setHover(t: number, x: number, y: number): void {
+    if (t !== this.hoverT) {
+      this.hoverT = t;
+      this.dirty = true;
+    }
+    this.cb.onHover?.(t, x, y);
+  }
+
+  hitTest(mx: number, my: number): number {
+    if (!this.game) return -1;
+    const m = this.game.map;
+    const N = this.gridN;
+    const gx = Math.floor((mx / m.width) * N), gy = Math.floor((my / m.height) * N);
+    if (gx < 0 || gy < 0 || gx >= N || gy >= N) return -1;
+    let found = -1;
+    for (const i of this.grid[gy * N + gx]) {
+      const [x0, y0, x1, y1] = m.territories[i].bbox;
+      if (mx < x0 || mx > x1 || my < y0 || my > y1) continue;
+      if (this.hitCtx.isPointInPath(this.paths[i], mx, my, 'evenodd')) {
+        found = i;
+        if (m.territories[i].playable) return i;
+      }
+    }
+    return found;
+  }
+
+  /** Setor de disputa sob o ponteiro (em modo de disputa). */
+  private sectorAt(sx: number, sy: number): string | null {
+    if (!this.game || this.ui.disputeTarget < 0) return null;
+    let best: string | null = null;
+    let bd = 16;
+    for (const sec of this.targetSectors()) {
+      const [bx, by] = this.toScreen(sec.mx, sec.my);
+      const d = Math.hypot(bx - sx, by - sy);
+      if (d < bd) { bd = d; best = sec.id; }
+      const p = sec.pts;
+      for (let i = 2; i < p.length; i += 2) {
+        const [x1, y1] = this.toScreen(p[i - 2], p[i - 1]);
+        const [x2, y2] = this.toScreen(p[i], p[i + 1]);
+        const dd = distSeg(sx, sy, x1, y1, x2, y2);
+        if (dd < bd * 0.6) { bd = dd / 0.6; best = sec.id; }
+      }
+    }
+    return best;
+  }
+
+  private targetSectors(): Sector[] {
+    const game = this.game;
+    const t = this.ui.disputeTarget;
+    if (!game || t < 0) return [];
+    const out: Sector[] = [];
+    for (const l of game.map.links[t]) {
+      if (game.state.terr[l.to].owner !== this.human) continue;
+      out.push(...l.sectors);
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------ desenho
+
+  private colorOf(owner: number, playable: boolean): string {
+    if (!playable) return INERT;
+    if (owner < 0 || !this.game) return NEUTRAL;
+    return FACTION_STYLES[this.game.state.players[owner].style].fill;
+  }
+
+  /** Reagrupa caminhos por dono quando a posse muda; dispara animações. */
+  private syncOwners(): void {
+    const game = this.game!;
+    const terr = game.state.terr;
+    let sig = 0;
+    for (const t of game.map.playable) sig = (Math.imul(sig, 31) + terr[t].owner + 2) | 0;
+    if (sig === this.ownerSig && this.owners.length === terr.length) return;
+    const first = this.ownerSig === -1 || this.owners.length !== terr.length;
+    const now = performance.now();
+    if (!first && !this.ui.reducedMotion) {
+      for (const t of game.map.playable) {
+        const before = this.owners[t], after = terr[t].owner;
+        if (before === after) continue;
+        // origem da animação: setor da disputa vencida, se houver
+        const d = game.state.disputes.find((x) => x.target === t && x.status === 'attacker_won');
+        const sec = d ? game.map.sectorById.get(d.sectorId) : undefined;
+        const info = game.map.territories[t];
+        this.flips.push({
+          t, start: now,
+          from: this.colorOf(before, true), to: this.colorOf(after, true),
+          fromStyle: before >= 0 ? game.state.players[before].style : -1,
+          ox: sec ? sec.mx : info.lx, oy: sec ? sec.my : info.ly,
+        });
+      }
+    }
+    this.ownerSig = sig;
+    this.owners = Int16Array.from(terr.map((x) => x.owner));
+    this.groupPaths.clear();
+    game.map.territories.forEach((info, i) => {
+      const key = info.playable ? terr[i].owner : -2;
+      let p = this.groupPaths.get(key);
+      if (!p) { p = new Path2D(); this.groupPaths.set(key, p); }
+      p.addPath(this.paths[i]);
+    });
+    const fr = new Path2D();
+    for (const sec of game.map.sectors) {
+      if (sec.kind !== 'land') continue;
+      if (terr[sec.a].owner === terr[sec.b].owner) continue;
+      const p = sec.pts;
+      fr.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 2) fr.lineTo(p[i], p[i + 1]);
+    }
+    this.frontier = fr;
+    this.dirty = true;
+  }
+
+  private tessUnits(): number {
+    // tamanho da tessela em unidades do mapa, em degraus de potência de 2,
+    // para a textura acompanhar o mapa dentro de cada nível de zoom
+    const target = 9 / this.scale;
+    return Math.pow(2, Math.round(Math.log2(target)));
+  }
+
+  private frame(): void {
+    const now = performance.now();
+    if (this.fly) {
+      const k = Math.min(1, (now - this.fly.start) / this.fly.dur);
+      const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      const [x0, y0, s0] = this.fly.from, [x1, y1, s1] = this.fly.to;
+      this.cx = x0 + (x1 - x0) * e;
+      this.cy = y0 + (y1 - y0) * e;
+      this.scale = Math.exp(Math.log(s0) + (Math.log(s1) - Math.log(s0)) * e);
+      this.moved();
+      if (k >= 1) this.fly = null;
+    }
+    if (this.drift && this.game && !this.ui.reducedMotion) {
+      const m = this.game.map;
+      const t = now / 1000;
+      this.cx = m.width * (0.5 + 0.2 * Math.sin(t * 0.021)) - this.driftShift / this.scale;
+      this.cy = m.height * (0.5 + 0.16 * Math.sin(t * 0.017 + 1));
+      this.dirty = true;
+    }
+    if (!this.game) {
+      const g = this.g;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = '#0E2B31';
+      g.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      return;
+    }
+    this.syncOwners();
+    const t = this.timeFn();
+    if (!this.dirty && !this.flips.length) {
+      // só o relógio do jogo andou (marcadores em trânsito): ~30 quadros/s bastam
+      if (t === this.lastT || now - this.lastDraw < 32) return;
+    }
+    this.lastT = t;
+    this.lastDraw = now;
+    this.draw(now);
+  }
+
+  private lastT = -1;
+  private lastDraw = 0;
+
+  /** Força um redesenho no próximo quadro. */
+  invalidate(): void {
+    this.dirty = true;
+  }
+
+  private draw(now: number): void {
+    const g = this.g;
+    const dpr = this.dpr;
+    const sc = this.scale;
+    const T = this.tessUnits();
+    const interacting = now - this.lastMove < 160;
+    const tNow = this.timeFn();
+
+    // 1) mar, fileiras ao longo da costa e moldura (camada em cache)
+    const key = `${this.cx.toFixed(2)}|${this.cy.toFixed(2)}|${sc.toFixed(6)}|${this.w}|${this.h}|${interacting ? 0 : 1}`;
+    if (key !== this.seaKey) {
+      this.seaKey = key;
+      this.drawSeaLayer(interacting);
+    }
+    // 2–6) mar + terra numa só camada em cache: refeita quando a vista
+    // muda, quando algum território troca de dono ou durante a animação
+    const landKey = `${key}|${this.ownerSig}`;
+    if (landKey !== this.landKey) {
+      this.landKey = landKey;
+      this.drawLandLayer(T);
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(this.landCache, 0, 0);
+
+    // transformação do mapa
+    const ox = (this.w / 2 - this.cx * sc) * dpr;
+    const oy = (this.h / 2 - this.cy * sc) * dpr;
+    g.setTransform(sc * dpr, 0, 0, sc * dpr, ox, oy);
+    const px = 1 / sc; // um pixel CSS em unidades do mapa
+
+    // 4) troca de dono: a cor antiga recua enquanto as tesselas novas são assentadas
+    this.drawFlips(now, px, T);
+    // 7) rotas comerciais
+    this.drawRoutes(px, now);
+    // 8) destaques de seleção e modos
+    this.drawHighlights(now, px);
+    // 9) disputas e transferências
+    this.drawDisputes(px, tNow, now);
+    this.drawTransfers(px, tNow);
+
+    // 10) rótulos e ícones em coordenadas de tela
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.drawLabels();
+    this.dirty = false;
+  }
+
+  private drawLandLayer(T: number): void {
+    const game = this.game!;
+    const s = game.state;
+    const g = this.landCache.getContext('2d')!;
+    const dpr = this.dpr;
+    const sc = this.scale;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(this.seaCache, 0, 0);
+    const ox = (this.w / 2 - this.cx * sc) * dpr;
+    const oy = (this.h / 2 - this.cy * sc) * dpr;
+    g.setTransform(sc * dpr, 0, 0, sc * dpr, ox, oy);
+    const px = 1 / sc;
+    // 2) preenchimento por dono
+    for (const [owner, path] of this.groupPaths) {
+      g.fillStyle = owner === -2 ? INERT : owner < 0 ? NEUTRAL : this.colorOf(owner, true);
+      g.fill(path, 'evenodd');
+    }
+    // 3) padrões das facções (nunca só cor)
+    const patScale = T / TESS;
+    const m = new DOMMatrix().scale(patScale);
+    for (const [owner, path] of this.groupPaths) {
+      if (owner < 0) continue;
+      const pat = this.patterns.get(s.players[owner].style);
+      if (!pat) continue;
+      pat.setTransform(m);
+      g.fillStyle = pat;
+      g.fill(path, 'evenodd');
+    }
+    // 5) película de tesselas sobre toda a terra
+    if (this.overlay && this.landAll) {
+      this.overlay.setTransform(m);
+      g.fillStyle = this.overlay;
+      g.fill(this.landAll, 'nonzero');
+    }
+    // 6) contornos: limites internos finos, fronteiras entre donos fortes
+    if (this.landAll) {
+      g.lineJoin = 'round';
+      g.strokeStyle = 'rgba(22, 16, 11, 0.55)';
+      g.lineWidth = 0.9 * px;
+      g.stroke(this.landAll);
+    }
+    if (this.frontier) {
+      g.strokeStyle = 'rgba(14, 10, 7, 0.9)';
+      g.lineWidth = 2.4 * px;
+      g.lineCap = 'round';
+      g.stroke(this.frontier);
+    }
+  }
+
+  private drawSeaLayer(lowQuality: boolean): void {
+    const game = this.game!;
+    const map = game.map;
+    const c = this.seaCache;
+    const g = c.getContext('2d')!;
+    const dpr = this.dpr;
+    const sc = this.scale;
+    const T = this.tessUnits();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#231D18';
+    g.fillRect(0, 0, c.width, c.height);
+    const ox = (this.w / 2 - this.cx * sc) * dpr;
+    const oy = (this.h / 2 - this.cy * sc) * dpr;
+    g.setTransform(sc * dpr, 0, 0, sc * dpr, ox, oy);
+    const px = 1 / sc;
+    const W = map.width, H = map.height;
+    // painel do mosaico: o mar ocupa o contorno da projeção
+    const panel = this.panel!;
+    const mtx = new DOMMatrix().scale(T / TESS);
+    if (this.sea) {
+      this.sea.setTransform(mtx);
+      g.fillStyle = this.sea;
+    } else g.fillStyle = '#18454D';
+    g.fill(panel);
+    // fileiras de tesselas acompanhando a costa (andamento)
+    if (this.landAll) {
+      g.save();
+      g.clip(panel);
+      g.lineJoin = 'round';
+      g.lineCap = 'butt';
+      const rows = lowQuality ? 2 : 4;
+      for (let k = rows; k >= 1; k--) {
+        g.lineWidth = T * 2 * k * 1.05;
+        g.strokeStyle = k % 2 ? '#2A6E72' : '#1A4D55';
+        if (!lowQuality) g.setLineDash([T * 0.82, T * 0.18]);
+        g.stroke(this.landAll);
+      }
+      g.setLineDash([]);
+      g.lineWidth = T * 0.5;
+      g.strokeStyle = '#4F9B95';
+      g.stroke(this.landAll);
+      g.restore();
+    }
+    // faixa de tesselas em volta do painel: fileiras que seguem o contorno,
+    // com rejunte entre elas (escura, ouro, ouro, escura, de dentro para fora)
+    g.save();
+    const outside = new Path2D();
+    outside.rect(-W, -H, W * 3, H * 3);
+    outside.addPath(panel);
+    g.clip(outside, 'evenodd');
+    g.lineJoin = 'round';
+    const rows = ['#2A231D', '#C9A24A', '#B48C3C', '#2A231D'];
+    const grout = Math.max(px * 0.8, T * 0.16);
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const outer = (i + 1) * T;
+      g.setLineDash([]);
+      g.strokeStyle = INK;
+      g.lineWidth = outer * 2 + (i === rows.length - 1 ? grout * 2 : 0);
+      g.stroke(panel);
+      g.strokeStyle = rows[i];
+      g.lineWidth = (outer - grout) * 2;
+      if (!lowQuality) {
+        g.setLineDash([T * 0.84, T * 0.16]);
+        g.lineDashOffset = i * T * 0.5;
+      }
+      g.stroke(panel);
+      // a cada três tesselas, uma mais clara: a faixa não fica chapada
+      if (!lowQuality && i > 0 && i < rows.length - 1) {
+        g.setLineDash([T * 0.84, T * 2.16]);
+        g.strokeStyle = 'rgba(255, 238, 190, 0.22)';
+        g.stroke(panel);
+      }
+    }
+    g.restore();
+    g.setLineDash([]);
+    g.lineDashOffset = 0;
+  }
+
+  private drawFlips(now: number, px: number, T: number): void {
+    const g = this.g;
+    const DUR = 950;
+    this.flips = this.flips.filter((f) => now - f.start < DUR);
+    if (!this.flips.length) return;
+    const m = new DOMMatrix().scale(T / TESS);
+    for (const f of this.flips) {
+      const info = this.game!.map.territories[f.t];
+      const k = (now - f.start) / DUR;
+      const [x0, y0, x1, y1] = info.bbox;
+      const maxR = Math.hypot(Math.max(f.ox - x0, x1 - f.ox), Math.max(f.oy - y0, y1 - f.oy));
+      const r = Math.max(0.01, maxR * easeOut(k));
+      g.save();
+      g.clip(this.paths[f.t], 'evenodd');
+      // o que ainda não foi assentado mantém a cor (e o padrão) do dono anterior
+      const rest = new Path2D();
+      rest.rect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2);
+      rest.moveTo(f.ox + r, f.oy);
+      rest.arc(f.ox, f.oy, r, 0, Math.PI * 2);
+      g.fillStyle = f.from;
+      g.fill(rest, 'evenodd');
+      const pat = f.fromStyle >= 0 ? this.patterns.get(f.fromStyle) : undefined;
+      if (pat) { pat.setTransform(m); g.fillStyle = pat; g.fill(rest, 'evenodd'); }
+      if (this.overlay) { this.overlay.setTransform(m); g.fillStyle = this.overlay; g.fill(rest, 'evenodd'); }
+      // anel de tesselas sendo assentadas na frente da onda
+      const step = T;
+      const band = T * 3;
+      g.fillStyle = f.to;
+      const gx0 = Math.floor((f.ox - r - band) / step), gx1 = Math.ceil((f.ox + r + band) / step);
+      const gy0 = Math.floor((f.oy - r - band) / step), gy1 = Math.ceil((f.oy + r + band) / step);
+      if ((gx1 - gx0) * (gy1 - gy0) < 60000) {
+        g.globalAlpha = 0.9;
+        for (let gy = gy0; gy <= gy1; gy++) {
+          for (let gx = gx0; gx <= gx1; gx++) {
+            const cx = gx * step + step / 2, cy = gy * step + step / 2;
+            const d = Math.hypot(cx - f.ox, cy - f.oy);
+            if (d < r || d > r + band) continue;
+            const h = hash2(gx, gy);
+            if (h > 1 - (r + band - d) / band) continue;
+            const sz = step * (0.55 + 0.3 * h);
+            g.fillRect(cx - sz / 2, cy - sz / 2, sz, sz);
+          }
+        }
+        g.globalAlpha = 1;
+      }
+      g.restore();
+      g.strokeStyle = 'rgba(22, 16, 11, 0.55)';
+      g.lineWidth = 0.9 * px;
+      g.stroke(this.paths[f.t]);
+      this.dirty = true;
+    }
+  }
+
+  private drawRoutes(px: number, now: number): void {
+    const game = this.game!;
+    const g = this.g;
+    for (const r of game.state.tradeRoutes) {
+      const p = r.path;
+      if (p.length < 4) continue;
+      g.beginPath();
+      g.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.strokeStyle = 'rgba(14,10,7,0.65)';
+      g.lineWidth = 4 * px;
+      g.setLineDash([]);
+      g.stroke();
+      const owner = game.state.players[r.ownerA];
+      g.strokeStyle = r.status === 'active' ? '#F1E2B8' : '#C75B4A';
+      g.lineWidth = 2 * px;
+      g.setLineDash([3 * px, 5 * px]);
+      g.lineDashOffset = r.status === 'active' && !this.ui.reducedMotion ? (-now / 90) * px : 0;
+      g.stroke();
+      g.setLineDash([]);
+      void owner;
+    }
+    if (game.state.tradeRoutes.length && !this.ui.reducedMotion) this.dirty = true;
+  }
+
+  private outline(t: number, color: string, width: number, px: number, dark = true): void {
+    const g = this.g;
+    if (dark) {
+      g.strokeStyle = 'rgba(10,7,5,0.85)';
+      g.lineWidth = (width + 2.5) * px;
+      g.stroke(this.paths[t]);
+    }
+    g.strokeStyle = color;
+    g.lineWidth = width * px;
+    g.stroke(this.paths[t]);
+  }
+
+  private drawHighlights(now: number, px: number): void {
+    const game = this.game!;
+    const g = this.g;
+    const ui = this.ui;
+    g.lineJoin = 'round';
+    const pulse = this.ui.reducedMotion ? 1 : 0.75 + 0.25 * Math.sin(now / 260);
+    if (ui.mode === 'trade' && ui.tradeFrom >= 0) {
+      // destinos possíveis: entrepostos próprios ou de aliados
+      for (const t of game.map.playable) {
+        if (t === ui.tradeFrom) continue;
+        const o = game.state.terr[t].owner;
+        if (o < 0 || !isEntrepot(game, t)) continue;
+        if (o !== this.human && !game.state.alliances.some((a) => a.status === 'active' && a.members.includes(o) && a.members.includes(this.human))) continue;
+        this.outline(t, `rgba(241, 226, 184, ${0.6 * pulse})`, 2.5, px);
+      }
+      this.outline(ui.tradeFrom, GOLD, 3, px);
+    }
+    if (this.hoverT >= 0 && this.hoverT !== ui.selected && game.map.territories[this.hoverT].playable) {
+      this.outline(this.hoverT, 'rgba(255, 248, 230, 0.9)', 1.6, px, false);
+    }
+    if (ui.selected >= 0) {
+      g.globalAlpha = pulse;
+      this.outline(ui.selected, GOLD, 3, px);
+      g.globalAlpha = 1;
+      this.dirty = true;
+    }
+    if (ui.mode === 'dispute' && ui.disputeTarget >= 0) {
+      const t = ui.disputeTarget;
+      this.outline(t, '#F4D27A', 2.2, px);
+      const secs = this.targetSectors();
+      for (const sec of secs) {
+        const usable = sectorUsable(game, this.human, sec, t) === '';
+        const chosen = sec.id === ui.sectorId;
+        g.beginPath();
+        const p = sec.pts;
+        g.moveTo(p[0], p[1]);
+        for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+        g.lineCap = 'round';
+        g.setLineDash(usable ? [] : [4 * px, 4 * px]);
+        g.strokeStyle = 'rgba(10,7,5,0.9)';
+        g.lineWidth = (chosen ? 10 : 7) * px;
+        g.stroke();
+        g.strokeStyle = usable ? (chosen ? '#FFF1C4' : GOLD) : '#9A9184';
+        g.lineWidth = (chosen ? 6 : 4) * px;
+        g.stroke();
+        g.setLineDash([]);
+      }
+      // seta do setor escolhido para dentro do alvo
+      const sec = game.map.sectorById.get(ui.sectorId);
+      if (sec) {
+        const from = game.map.territories[otherSide(sec, t)];
+        const to = game.map.territories[t];
+        this.arrow(from.lx, from.ly, sec.mx, sec.my, to.lx, to.ly, FACTION_STYLES[game.state.players[this.human].style].fill, px, [6 * px, 4 * px]);
+      }
+      this.dirty = true;
+    }
+  }
+
+  /** Seta abstrata (chevron) de a → b passando por m. */
+  private arrow(ax: number, ay: number, mx: number, my: number, bx: number, by: number, color: string, px: number, dash: number[] = []): void {
+    const g = this.g;
+    // termina antes do rótulo do alvo
+    const ex = mx + (bx - mx) * 0.55, ey = my + (by - my) * 0.55;
+    g.beginPath();
+    g.moveTo(ax, ay);
+    g.quadraticCurveTo(mx, my, ex, ey);
+    g.lineCap = 'round';
+    g.setLineDash([]);
+    g.strokeStyle = 'rgba(10,7,5,0.85)';
+    g.lineWidth = 7 * px;
+    g.stroke();
+    g.setLineDash(dash);
+    g.strokeStyle = color;
+    g.lineWidth = 4 * px;
+    g.stroke();
+    g.setLineDash([]);
+    const ang = Math.atan2(ey - my, ex - mx);
+    const L = 14 * px;
+    g.beginPath();
+    g.moveTo(ex + Math.cos(ang) * L * 0.6, ey + Math.sin(ang) * L * 0.6);
+    g.lineTo(ex + Math.cos(ang + 2.4) * L, ey + Math.sin(ang + 2.4) * L);
+    g.lineTo(ex + Math.cos(ang) * L * -0.15, ey + Math.sin(ang) * L * -0.15);
+    g.lineTo(ex + Math.cos(ang - 2.4) * L, ey + Math.sin(ang - 2.4) * L);
+    g.closePath();
+    g.fillStyle = color;
+    g.strokeStyle = 'rgba(10,7,5,0.9)';
+    g.lineWidth = 2 * px;
+    g.stroke();
+    g.fill();
+  }
+
+  private drawDisputes(px: number, tNow: number, now: number): void {
+    const game = this.game!;
+    const s = game.state;
+    for (const d of s.disputes) {
+      if (d.status !== 'active' && d.status !== 'preparing') continue;
+      const sec = game.map.sectorById.get(d.sectorId);
+      if (!sec) continue;
+      const from = game.map.territories[d.from], to = game.map.territories[d.target];
+      const color = FACTION_STYLES[s.players[d.attacker].style].fill;
+      this.arrow(from.lx, from.ly, sec.mx, sec.my, to.lx, to.ly, color, px, d.status === 'preparing' ? [5 * px, 5 * px] : []);
+    }
+    void tNow;
+    void now;
+  }
+
+  private markerAt(id: string, path: number[], f: number): [number, number, number] {
+    let geo = this.markerGeom.get(id);
+    if (!geo) {
+      const len: number[] = [0];
+      let total = 0;
+      for (let i = 2; i < path.length; i += 2) {
+        total += Math.hypot(path[i] - path[i - 2], path[i + 1] - path[i - 1]);
+        len.push(total);
+      }
+      geo = { len, total };
+      this.markerGeom.set(id, geo);
+    }
+    const target = geo.total * Math.min(1, Math.max(0, f));
+    for (let k = 1; k < geo.len.length; k++) {
+      if (geo.len[k] >= target) {
+        const seg = geo.len[k] - geo.len[k - 1] || 1;
+        const u = (target - geo.len[k - 1]) / seg;
+        const i = k * 2;
+        const x = path[i - 2] + (path[i] - path[i - 2]) * u;
+        const y = path[i - 1] + (path[i + 1] - path[i - 1]) * u;
+        return [x, y, Math.atan2(path[i + 1] - path[i - 1], path[i] - path[i - 2])];
+      }
+    }
+    return [path[path.length - 2], path[path.length - 1], 0];
+  }
+
+  private drawTransfers(px: number, tNow: number): void {
+    const game = this.game!;
+    const g = this.g;
+    let any = false;
+    for (const tr of game.state.transfers) {
+      if (tr.status !== 'moving' || tr.path.length < 4) continue;
+      any = true;
+      const f = (tNow - tr.departS) / Math.max(0.01, tr.arriveS - tr.departS);
+      const st = FACTION_STYLES[game.state.players[tr.owner].style];
+      for (let k = 3; k >= 0; k--) {
+        const [x, y, ang] = this.markerAt(tr.id, tr.path, f - k * 0.025);
+        const size = (k === 0 ? 9 : 6 - k) * px;
+        g.save();
+        g.translate(x, y);
+        g.rotate(ang + Math.PI / 4);
+        g.globalAlpha = k === 0 ? 1 : 0.55 - k * 0.12;
+        if (tr.kind === 'funds' || tr.kind === 'ally_funds') {
+          g.beginPath();
+          g.arc(0, 0, size * 0.55, 0, Math.PI * 2);
+          g.fillStyle = '#E8C25A';
+          g.fill();
+          g.strokeStyle = INK;
+          g.lineWidth = 1.5 * px;
+          g.stroke();
+        } else {
+          g.fillStyle = st.fill;
+          g.strokeStyle = INK;
+          g.lineWidth = 1.5 * px;
+          g.fillRect(-size / 2, -size / 2, size, size);
+          g.strokeRect(-size / 2, -size / 2, size, size);
+        }
+        g.restore();
+      }
+    }
+    if (any) this.dirty = true;
+  }
+
+  private measure(text: string, font: string): number {
+    const key = `${font}|${text}`;
+    let w = this.textW.get(key);
+    if (w === undefined) {
+      this.g.font = font;
+      w = this.g.measureText(text).width;
+      this.textW.set(key, w);
+    }
+    return w;
+  }
+
+  private drawLabels(): void {
+    const game = this.game!;
+    const g = this.g;
+    const map = game.map;
+    const s = game.state;
+    const sc = this.scale;
+    const [vx0, vy0, vx1, vy1] = this.viewBox();
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    const tessPx = Math.max(1.6, Math.min(3.2, sc * map.width * 0.00022));
+    // países quando o zoom está afastado (mapas grandes)
+    const zoomedOut = sc * map.width < this.w * 1.6;
+    if (this.ui.showLabels && zoomedOut && map.playable.length > 120) {
+      for (const c of map.countries) {
+        const [x, y, r] = c.label;
+        const rr = r * sc;
+        if (rr < 18 || x < vx0 || x > vx1 || y < vy0 || y > vy1) continue;
+        const size = Math.min(18, Math.max(10, rr * 0.26));
+        const font = `600 ${size.toFixed(0)}px "Alegreya Sans", sans-serif`;
+        if (this.measure(c.name, font) > rr * 2.6) continue;
+        const [sx, sy] = this.toScreen(x, y);
+        g.font = font;
+        g.strokeStyle = 'rgba(20,14,10,0.55)';
+        g.lineWidth = 3;
+        g.strokeText(c.name, sx, sy);
+        g.fillStyle = '#FBF3E2';
+        g.fillText(c.name, sx, sy);
+      }
+    }
+    for (const t of map.playable) {
+      const info = map.territories[t];
+      const st = s.terr[t];
+      const rr = info.lr * sc;
+      if (info.lx < vx0 - 50 || info.lx > vx1 + 50 || info.ly < vy0 - 50 || info.ly > vy1 + 50) continue;
+      const [sx, sy] = this.toScreen(info.lx, info.ly);
+      let y = sy;
+      if (st.capital && st.owner >= 0) {
+        const style = FACTION_STYLES[s.players[st.owner].style];
+        const k = Math.max(2.2, tessPx * 1.1);
+        drawGlyph(g, 'capital', sx, sy - k * 6, k, '#F2CF6B', style.fill, 'rgba(20,14,10,0.85)');
+      }
+      if (this.ui.showLabels && !(zoomedOut && map.playable.length > 120) && rr >= 13) {
+        const size = Math.min(17, Math.max(10, rr * 0.3));
+        const font = `600 ${size.toFixed(0)}px "Alegreya Sans", sans-serif`;
+        const w = this.measure(info.name, font);
+        if (w <= rr * 2.8) {
+          g.font = font;
+          const light = st.owner < 0;
+          g.strokeStyle = light ? 'rgba(246,239,224,0.85)' : 'rgba(18,12,8,0.7)';
+          g.lineWidth = 3;
+          g.strokeText(info.name, sx, y);
+          g.fillStyle = light ? '#2A2119' : '#FFF8EA';
+          g.fillText(info.name, sx, y);
+          y += size * 0.9;
+        }
+      }
+      // construções (zoom próximo)
+      if (rr >= 34) {
+        const list = BUILD_ORDER.filter((b) => st.buildings[b]);
+        if (list.length) {
+          const t2 = Math.max(1.7, Math.min(2.6, rr / 22));
+          const step = t2 * 9;
+          let x = sx - ((list.length - 1) * step) / 2;
+          for (const b of list) {
+            const slot = st.buildings[b]!;
+            const building = slot.level === 0;
+            drawGlyph(g, b as GlyphId, x, y + step * 0.75, t2, building ? '#B9AE98' : '#F4E7C8', '#E0B44E');
+            if (slot.work) {
+              const k = slot.work.elapsed / slot.work.duration;
+              g.beginPath();
+              g.arc(x, y + step * 0.75, t2 * 5.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k);
+              g.strokeStyle = '#F2CF6B';
+              g.lineWidth = 2;
+              g.stroke();
+              this.dirty = true;
+            }
+            for (let lv = 0; lv < slot.level; lv++) {
+              g.fillStyle = '#F2CF6B';
+              g.fillRect(x - t2 * 3 + lv * t2 * 2.4, y + step * 0.75 + t2 * 4.6, t2 * 1.6, t2 * 1.6);
+            }
+            x += step;
+          }
+        }
+      }
+    }
+    // disputas: uma fileira de sete tesselas no setor. Em preparação, elas
+    // se acendem com a cor de quem ataca conforme a força chega; depois,
+    // mostram a parte de cada lado (atacante à esquerda, defensor à direita).
+    const N = 7, Q = 6, G = 1.5;
+    for (const d of s.disputes) {
+      if (d.status !== 'active' && d.status !== 'preparing') continue;
+      const sec = map.sectorById.get(d.sectorId);
+      if (!sec) continue;
+      const [sx, sy] = this.toScreen(sec.mx, sec.my);
+      if (sx < -60 || sy < -60 || sx > this.w + 60 || sy > this.h + 60) continue;
+      const att = FACTION_STYLES[s.players[d.attacker].style].fill;
+      const def = d.defender >= 0 ? FACTION_STYLES[s.players[d.defender].style].fill : NEUTRAL;
+      const W = N * Q + (N - 1) * G;
+      const x0 = sx - W / 2 + 7, y0 = sy - 24;
+      g.fillStyle = 'rgba(14,10,7,0.9)';
+      g.fillRect(x0 - 16, y0 - 2.5, W + 18.5, Q + 5);
+      drawGlyph(g, 'disputa', x0 - 8.5, y0 + Q / 2, 1.2, '#F2CF6B', '#F2CF6B');
+      let lit: number;
+      let colorB: string;
+      if (d.status === 'active') {
+        const a = Math.max(0, d.attack), b = Math.max(0, d.defense);
+        lit = Math.round((a + b > 0 ? a / (a + b) : 0.5) * N);
+        colorB = def;
+      } else {
+        const tNow = this.timeFn();
+        lit = Math.floor(Math.min(1, Math.max(0, 1 - (d.prepEndS - tNow) / Math.max(0.1, d.prepEndS - d.startS))) * N);
+        colorB = '#5A5148';
+        this.dirty = true;
+      }
+      for (let i = 0; i < N; i++) {
+        g.fillStyle = i < lit ? att : colorB;
+        g.fillRect(x0 + i * (Q + G), y0, Q, Q);
+      }
+    }
+    // badges dos setores no modo de disputa
+    if (this.ui.mode === 'dispute' && this.ui.disputeTarget >= 0) {
+      const secs = this.targetSectors();
+      secs.forEach((sec, i) => {
+        const [sx, sy] = this.toScreen(sec.mx, sec.my);
+        const chosen = sec.id === this.ui.sectorId;
+        const label = ROMAN[i + 1] ?? String(i + 1);
+        g.font = `700 ${chosen ? 15 : 13}px "Alegreya Sans", sans-serif`;
+        const w = Math.max(22, g.measureText(label).width + 12);
+        g.fillStyle = 'rgba(14,10,7,0.92)';
+        g.fillRect(sx - w / 2 - 2, sy - 13, w + 4, 26);
+        g.fillStyle = chosen ? '#FFF1C4' : sectorUsable(game, this.human, sec, this.ui.disputeTarget) ? '#9A9184' : GOLD;
+        g.fillRect(sx - w / 2, sy - 11, w, 22);
+        g.fillStyle = INK;
+        g.fillText(label, sx, sy + 1);
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ minimapa
+
+  renderMinimap(c: HTMLCanvasElement): void {
+    const game = this.game;
+    const g = c.getContext('2d');
+    if (!game || !g) return;
+    const map = game.map;
+    const W = c.width, H = c.height;
+    const k = Math.min(W / map.width, H / map.height);
+    const ox = (W - map.width * k) / 2, oy = (H - map.height * k) / 2;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#231D18';
+    g.fillRect(0, 0, W, H);
+    g.setTransform(k, 0, 0, k, ox, oy);
+    g.fillStyle = '#18454D';
+    if (this.panel) g.fill(this.panel);
+    g.strokeStyle = '#C9A24A';
+    g.lineWidth = 1.5 / k;
+    if (this.panel) g.stroke(this.panel);
+    for (const [owner, path] of this.groupPaths) {
+      g.fillStyle = owner === -2 ? INERT : owner < 0 ? NEUTRAL : this.colorOf(owner, true);
+      g.fill(path, 'evenodd');
+    }
+    const [x0, y0, x1, y1] = this.viewBox();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.strokeStyle = '#FFF4D6';
+    g.lineWidth = 1.5;
+    g.strokeRect(ox + x0 * k, oy + y0 * k, (x1 - x0) * k, (y1 - y0) * k);
+  }
+
+  minimapToMap(c: HTMLCanvasElement, x: number, y: number): [number, number] {
+    const map = this.game!.map;
+    const k = Math.min(c.width / map.width, c.height / map.height);
+    const ox = (c.width - map.width * k) / 2, oy = (c.height - map.height * k) / 2;
+    return [(x - ox) / k, (y - oy) / k];
+  }
+
+  get neutralInk(): string {
+    return NEUTRAL_INK;
+  }
+}
+
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+
+function easeOut(k: number): number {
+  return 1 - Math.pow(1 - k, 2.2);
+}
+
+function hash2(x: number, y: number): number {
+  let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function distSeg(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+  const dx = x2 - x1, dy = y2 - y1;
+  const L = dx * dx + dy * dy;
+  const t = L ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / L)) : 0;
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}

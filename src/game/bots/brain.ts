@@ -459,12 +459,23 @@ function diplomacyOption(game: Game, p: number, prof: BotProfile): Option | null
       if (al) return { kind: 'diplomacy', score: 0.6 + 0.4 * prof.expand, cmd: { type: 'end_alliance', allianceId: al.id }, why: `rompeu com ${s.players[who].name}: a aliança fechava todas as fronteiras` };
     }
   }
-  if (prof.diplomacy < 0.3) return null;
-  // vizinhos com fronteira
-  const neigh = new Set<number>();
-  for (const t of ownedBy(game, p)) for (const l of game.map.links[t]) { const o = s.terr[l.to].owner; if (o >= 0 && o !== p) neigh.add(o); }
-  const others = s.players.map((_, i) => i).filter((i) => i !== p && !s.players[i].eliminated);
-  const candidates = (neigh.size ? [...neigh] : others).filter((o) => relation(s, p, o) === 'neutral');
+  if (prof.diplomacy < 0.3 || s.timeS < RULES.diplomacy.botFirstProposalS) return null;
+  // só negocia com quem está por perto: fronteira direta ou a um território
+  // de distância. Ninguém recebe propostas de facções que nem conhece.
+  const near = new Set<number>();
+  for (const t of ownedBy(game, p)) {
+    for (const l of game.map.links[t]) {
+      const o = s.terr[l.to].owner;
+      if (o >= 0 && o !== p) near.add(o);
+      for (const l2 of game.map.links[l.to]) {
+        const o2 = s.terr[l2.to].owner;
+        if (o2 >= 0 && o2 !== p) near.add(o2);
+      }
+    }
+  }
+  // e não insiste com quem já tem uma proposta pendente de alguém
+  const busy = new Set(s.proposals.filter((x) => x.kind === 'alliance' || x.kind === 'nap').map((x) => x.to));
+  const candidates = [...near].filter((o) => !s.players[o].eliminated && relation(s, p, o) === 'neutral' && !busy.has(o));
   if (!candidates.length) return null;
   if (alliesOf(s, p).length < maxAllies(game)) {
     const pick = candidates

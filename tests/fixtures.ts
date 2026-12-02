@@ -37,7 +37,7 @@ export function tinyMapJSON(): MapJSON {
       },
     ],
     seaLinks: [{ a: 3, b: 4, km: 300, kind: 'travessia', pts: [750, 250, 850, 250] }],
-    countries: [{ iso: 'TST', name: 'Teste', label: [500, 250], territories: [0, 1, 2, 3, 4, 5] }],
+    countries: [{ iso: 'TST', name: 'Teste', label: [500, 250, 100], territories: [0, 1, 2, 3, 4, 5] }],
   };
 }
 

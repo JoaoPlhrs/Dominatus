@@ -340,7 +340,7 @@ export function cancelDispute(game: Game, p: number, disputeId: string): Result 
   if (!d || (d.status !== 'active' && d.status !== 'preparing')) return fail('A disputa já terminou.');
   if (d.attacker !== p) return fail('Só quem iniciou pode recuar.');
   const pl = s.players[p];
-  let back = 0;
+  let back: number;
   if (d.status === 'preparing') {
     back = d.attackIn * RULES.dispute.prepCancelReturn;
     for (const tr of s.transfers) {

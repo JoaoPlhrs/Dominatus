@@ -707,7 +707,7 @@ async function buildMap(cfg, data) {
   tlist.sort((a, b) => (a.u.ctx - b.u.ctx) || a.u.adm0.localeCompare(b.u.adm0) || a.name.localeCompare(b.name, 'pt'));
   const fc = { type: 'FeatureCollection', features: tlist.map((x) => x.f) };
 
-  const { nb, topo } = adjacencyFromTopo(fc);
+  const { topo } = adjacencyFromTopo(fc);
   const { proj, outline } = makeProjection(cfg, fc);
   const P = (c) => { const p = proj(c); return [Math.round(p[0]), Math.round(p[1])]; };
 

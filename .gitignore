@@ -5,3 +5,4 @@ artifact
 *.log
 scripts/maps/.cache
 coverage
+*.tsbuildinfo

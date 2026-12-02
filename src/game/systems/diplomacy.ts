@@ -113,7 +113,7 @@ export function answerProposal(game: Game, p: number, proposalId: string, accept
   s.proposals = s.proposals.filter((x) => x !== pr);
   const A = playerName(game, pr.from), B = playerName(game, pr.to);
   if (!accept) {
-    s.players[pr.from].cooldowns[`prop:${pr.kind}:${pr.to}`] = s.timeS + 25;
+    s.players[pr.from].cooldowns[`prop:${pr.kind}:${pr.to}`] = s.timeS + RULES.diplomacy.refuseCooldownS;
     logEvent(game, 'diplomacy', `${B} recusou ${PROPOSAL_LABEL[pr.kind]} de ${A}.`, [pr.from, pr.to]);
     return ok();
   }
@@ -254,7 +254,11 @@ export function stepDiplomacy(game: Game, dt: number): void {
   const expired = s.proposals.filter((p) => s.timeS >= p.expiresS);
   if (expired.length) {
     s.proposals = s.proposals.filter((p) => s.timeS < p.expiresS);
-    for (const p of expired) logEvent(game, 'diplomacy', `A proposta de ${PROPOSAL_LABEL[p.kind]} de ${playerName(game, p.from)} a ${playerName(game, p.to)} expirou sem resposta.`, [p.from, p.to]);
+    for (const p of expired) {
+      // silêncio conta como recusa: o proponente espera antes de insistir
+      s.players[p.from].cooldowns[`prop:${p.kind}:${p.to}`] = s.timeS + RULES.diplomacy.refuseCooldownS;
+      logEvent(game, 'diplomacy', `A proposta de ${PROPOSAL_LABEL[p.kind]} de ${playerName(game, p.from)} a ${playerName(game, p.to)} expirou sem resposta.`, [p.from, p.to]);
+    }
   }
   s.alliances = s.alliances.filter((a) => {
     if (a.status === 'ending' && s.timeS >= a.endsS) {

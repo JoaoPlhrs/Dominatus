@@ -166,6 +166,10 @@ export const RULES = {
 
   diplomacy: {
     proposalTtlS: 30,
+    /** espera para repetir uma proposta recusada ou ignorada */
+    refuseCooldownS: 90,
+    /** bots não fazem propostas antes disso (s de partida) */
+    botFirstProposalS: 60,
     /** máximo de alianças simultâneas por tamanho do mapa (territórios jogáveis) */
     maxAlliesSmall: 1, // até 80 territórios
     maxAlliesLarge: 2,

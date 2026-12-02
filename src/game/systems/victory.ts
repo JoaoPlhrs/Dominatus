@@ -124,7 +124,7 @@ export function stepVictory(game: Game): void {
       mode: 'pontos',
       players: [top.player],
       atS: s.timeS,
-      reason: `Tempo esgotado. Vitória por pontos: ${playerName(game, top.player)} com ${top.score.toFixed(1)} pontos (${top.territories} territórios).`,
+      reason: `Tempo esgotado. Vitória por pontos: ${playerName(game, top.player)} com ${top.score.toFixed(1).replace('.', ',')} pontos (${top.territories} territórios).`,
     });
   }
 }

@@ -37,8 +37,8 @@ Nenhum nome remete a Estados reais. Definição em
 ## Tipografia
 
 - **Castoro Titling** para o logotipo e títulos de placas: letreiro de
-  inscrição lapidar. O nome aparece como DOMINATVS, com V no lugar de U, como
-  nas inscrições.
+  inscrição lapidar. O nome aparece sempre como Dominatus (a fonte só tem
+  maiúsculas, então lê-se DOMINATUS).
 - **Alegreya Sans** para todo o resto: humanista, com caráter caligráfico,
   legível em tamanhos pequenos e com algarismos alinhados para números.
 

@@ -6,7 +6,7 @@ import { checkStart, suggestStart, waitingForStart } from '../game/engine/create
 import { territoryIncome } from '../game/systems/formulas';
 import { scoreboard } from '../game/systems/victory';
 import { plural } from '../game/engine/core';
-import { useGame, useTick } from './ctx';
+import { useGame, useHud, useTick } from './ctx';
 import { clock, n0, n1, pct, pop } from './format';
 import { Glyph, Swatch } from './Glyph';
 
@@ -168,7 +168,7 @@ export function PauseMenu() {
             <label className="faixa">Resposta automática <input type="range" min={0} max={80} step={5} value={Math.round(pl.autoDefense * 100)} onChange={(e) => act({ type: 'auto_defense', share: Number(e.target.value) / 100 })} /> {pct(pl.autoDefense)}</label>
           ) : null}
         </fieldset>
-        <p className="sub">Atalhos: Espaço pausa; 1, 2, 3 mudam a velocidade; setas movem o mapa; + e − dão zoom; H volta à capital; 0 mostra o mapa inteiro; D abre a diplomacia; C a crônica; / busca; Esc fecha.</p>
+        <p className="sub">Atalhos: Espaço pausa; 1, 2, 3 mudam a velocidade; setas movem o mapa; + e − dão zoom; H volta à capital; 0 mostra o mapa inteiro; D abre a diplomacia; C a crônica; I esconde ou mostra os painéis; / busca; Esc fecha. Cada painel também tem um botão para recolher, e o botão do olho na barra de cima deixa só o mapa.</p>
         {confirm ? (
           <div className="confirmar" role="alertdialog">
             <p>
@@ -273,9 +273,18 @@ export function HelpOverlay() {
 
 export function Legend() {
   const { game } = useGame();
+  const { hud, show } = useHud();
   const s = game.state;
+  if (!hud.legend) {
+    return (
+      <button className="btn mini aba-oculta" onClick={() => show('legend', true)} title="Mostrar a lista de facções">
+        <Glyph id="alianca" size={12} /> Facções
+      </button>
+    );
+  }
   return (
     <div className="legenda" aria-label="Facções">
+      <button className="btn mini icon recolher" onClick={() => show('legend', false)} aria-label="Esconder a lista de facções" title="Esconder a lista de facções"><Glyph id="abaixo" size={10} /></button>
       {s.players.map((p, i) => (
         <span key={i} className={p.eliminated ? 'fora' : ''} title={p.name}>
           <Swatch style={p.style} size={12} /> {i === s.human ? 'Você' : p.name}

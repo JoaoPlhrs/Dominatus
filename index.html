@@ -3,15 +3,78 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Dominatus</title>
-    <meta name="description" content="Estratégia territorial em tempo real no navegador: construa, dispute fronteiras e negocie alianças num mapa em mosaico." />
+    <title>Dominatus: jogo de estratégia territorial online e grátis</title>
+    <meta name="description" content="Jogo de estratégia em tempo real no navegador, grátis e sem instalar. Conquiste territórios em mapas reais, negocie alianças e jogue online com amigos." />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="%SITE_URL%" />
+    <meta name="theme-color" content="#231D18" />
+    <meta name="application-name" content="Dominatus" />
+    <meta name="apple-mobile-web-app-title" content="Dominatus" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Dominatus" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:url" content="%SITE_URL%" />
+    <meta property="og:title" content="Dominatus: estratégia territorial em tempo real" />
+    <meta property="og:description" content="Conquiste territórios num mapa de mosaico, negocie alianças e jogue online com amigos por um código de sala. Grátis, direto no navegador." />
+    <meta property="og:image" content="%SITE_URL%og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Mapa da Europa em mosaico de pedra com as bandeiras das facções e o nome Dominatus" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Dominatus: estratégia territorial em tempo real" />
+    <meta name="twitter:description" content="Conquiste territórios num mapa de mosaico, negocie alianças e jogue online com amigos. Grátis, no navegador." />
+    <meta name="twitter:image" content="%SITE_URL%og-image.jpg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "%SITE_URL%#site",
+            "name": "Dominatus",
+            "url": "%SITE_URL%",
+            "inLanguage": "pt-BR"
+          },
+          {
+            "@type": ["VideoGame", "WebApplication"],
+            "@id": "%SITE_URL%#jogo",
+            "name": "Dominatus",
+            "url": "%SITE_URL%",
+            "description": "Jogo de estratégia territorial em tempo real que roda no navegador. O jogador escolhe uma capital num mapa real ou fictício, constrói, disputa fronteiras setor a setor e negocia alianças contra rivais controlados pelo computador ou contra outras pessoas online. Tem o modo Ascensão, com 16 cartas de potência, e 13 mapas, entre eles um mapa-múndi com 1.828 territórios.",
+            "image": "%SITE_URL%og-image.jpg",
+            "screenshot": "%SITE_URL%og-image.jpg",
+            "inLanguage": "pt-BR",
+            "genre": ["Estratégia em tempo real", "Estratégia territorial", "Jogo de guerra"],
+            "gamePlatform": ["Navegador web", "Computador", "Celular"],
+            "applicationCategory": "GameApplication",
+            "operatingSystem": "Qualquer sistema com navegador atual",
+            "browserRequirements": "Requer JavaScript e um navegador atual (Chrome, Edge, Firefox ou Safari).",
+            "playMode": ["SinglePlayer", "MultiPlayer"],
+            "numberOfPlayers": { "@type": "QuantitativeValue", "minValue": 1, "maxValue": 8 },
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "BRL" },
+            "dateModified": "%BUILD_DATE%",
+            "isPartOf": { "@id": "%SITE_URL%#site" }
+          }
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;0,800;1,400;1,500&family=Castoro+Titling&display=swap" rel="stylesheet" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Crect width='8' height='8' fill='%23231D18'/%3E%3Crect x='1' y='1' width='2.7' height='2.7' fill='%239E2F25'/%3E%3Crect x='4.3' y='1' width='2.7' height='2.7' fill='%23D9AE4A'/%3E%3Crect x='1' y='4.3' width='2.7' height='2.7' fill='%2318454D'/%3E%3Crect x='4.3' y='4.3' width='2.7' height='2.7' fill='%23D6CCB6'/%3E%3C/svg%3E" />
   </head>
   <body>
-    <div id="root"><div class="abertura" role="status"><strong>DOMINATVS</strong><span>Assentando as tesselas…</span></div></div>
+    <div id="root"><div class="abertura" role="status"><strong>DOMINATUS</strong><span>Assentando as tesselas…</span></div></div>
+    <noscript>
+      <h1>Dominatus: jogo de estratégia territorial</h1>
+      <p>Dominatus é um jogo de estratégia em tempo real, grátis, que roda no navegador. Escolha uma capital num mapa real, construa, dispute fronteiras e negocie alianças, sozinho contra o computador ou online com amigos.</p>
+      <p>O jogo precisa de JavaScript. Ative o JavaScript no navegador para jogar, ou leia <a href="./sobre/">como o jogo funciona</a>.</p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

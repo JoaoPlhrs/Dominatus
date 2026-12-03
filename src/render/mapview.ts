@@ -2,7 +2,7 @@
 // os contornos são Path2D em unidades do mapa, agrupados por dono, com
 // texturas de mosaico por cima. Também faz o teste de clique, a câmera
 // (arrastar, roda do mouse, pinça) e as animações de troca de dono.
-import { FACTION_STYLES } from '../game/config/factions';
+import { FACTION_STYLES, type FactionStyle } from '../game/config/factions';
 import type { BuildingType } from '../game/config/buildings';
 import type { Game } from '../game/engine/core';
 import { otherSide, type Sector } from '../game/map/graph';
@@ -64,9 +64,6 @@ export class MapView {
   private dpr = 1;
   private fly: { from: [number, number, number]; to: [number, number, number]; start: number; dur: number } | null = null;
   private lastMove = 0;
-  drift = false;
-  /** deslocamento horizontal da deriva, em pixels de tela (abre espaço para a placa do menu) */
-  driftShift = 0;
 
   // geometria
   private paths: Path2D[] = [];
@@ -567,13 +564,6 @@ export class MapView {
       this.scale = Math.exp(Math.log(s0) + (Math.log(s1) - Math.log(s0)) * e);
       this.moved();
       if (k >= 1) this.fly = null;
-    }
-    if (this.drift && this.game && !this.ui.reducedMotion) {
-      const m = this.game.map;
-      const t = now / 1000;
-      this.cx = m.width * (0.5 + 0.2 * Math.sin(t * 0.021)) - this.driftShift / this.scale;
-      this.cy = m.height * (0.5 + 0.16 * Math.sin(t * 0.017 + 1));
-      this.anim = true;
     }
     if (!this.game) {
       const g = this.g;
@@ -1131,6 +1121,11 @@ export class MapView {
       let y = sy;
       if (st.capital && st.owner >= 0) {
         const style = FACTION_STYLES[s.players[st.owner].style];
+        if (this.ui.mode === 'menu') {
+          // no fundo do menu, cada capital ganha uma bandeirinha de tesselas
+          drawFlag(g, sx, sy, Math.max(4.6, Math.min(6.5, tessPx * 2.4)), style);
+          continue;
+        }
         const k = Math.max(2.2, tessPx * 1.1);
         drawGlyph(g, 'capital', sx, sy - k * 6, k, '#F2CF6B', style.fill, 'rgba(20,14,10,0.85)');
       }
@@ -1355,4 +1350,66 @@ function chain(segs: number[], idx: number[]): Path2D {
     for (let i = 0; i < fwd.length; i += 2) path.lineTo(fwd[i], fwd[i + 1]);
   }
   return path;
+}
+
+/** Desenho das bandeiras: 5 × 3 tesselas, `#` no tom escuro da facção. */
+const FLAG_MARKS: Record<FactionStyle['pattern'], string> = {
+  liso: '...............',
+  listras: '.....#####.....',
+  pontos: '.......#.......',
+  xadrez: '#.#.#.#.#.#.#.#',
+  diagonal: '##.....#.....##',
+  escamas: '..........#####',
+  losangos: '..#...#.#...#..',
+  ondas: '#.#.#.#.#......',
+  cruzes: '.#...###...#...',
+  tramas: '#...#.....#...#',
+  anel: '.###..#.#..###.',
+  degraus: '#....##...###..',
+};
+const FLAG_WAVE = [0, 0.18, 0.32, 0.22, 0.06];
+
+/** Bandeira fincada em (sx, sy): mastro escuro, remate de ouro e pano de tesselas. */
+function drawFlag(g: CanvasRenderingContext2D, sx: number, sy: number, k: number, style: FactionStyle): void {
+  const poleH = k * 7.5;
+  const top = sy - poleH;
+  const gap = Math.max(0.6, k * 0.14);
+  // sombra no chão
+  g.fillStyle = 'rgba(20, 14, 10, 0.42)';
+  g.beginPath();
+  g.ellipse(sx, sy, k * 1.7, k * 0.6, 0, 0, Math.PI * 2);
+  g.fill();
+  // fundo escuro do pano (as juntas entre as tesselas)
+  const x0 = sx + k * 0.25;
+  // moldura clara: o pano se destaca mesmo sobre o território da mesma cor
+  g.fillStyle = '#F3E7C9';
+  for (let c = 0; c < 5; c++) {
+    const y = top + k * 0.4 + FLAG_WAVE[c] * k;
+    g.fillRect(x0 + c * k - gap * 1.6, y - gap * 1.6, k + gap * 3.2, k * 3 + gap * 3.2);
+  }
+  g.fillStyle = 'rgba(20, 14, 10, 0.9)';
+  for (let c = 0; c < 5; c++) {
+    const y = top + k * 0.4 + FLAG_WAVE[c] * k;
+    g.fillRect(x0 + c * k - gap * 0.5, y - gap * 0.5, k + gap, k * 3 + gap);
+  }
+  const marks = FLAG_MARKS[style.pattern] ?? FLAG_MARKS.liso;
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 5; c++) {
+      const y = top + k * 0.4 + FLAG_WAVE[c] * k + r * k;
+      g.fillStyle = marks[r * 5 + c] === '#' ? style.ink : style.fill;
+      g.fillRect(x0 + c * k + gap * 0.5, y + gap * 0.5, k - gap, k - gap);
+    }
+  }
+  // brilho discreto na borda de cima do pano
+  g.fillStyle = 'rgba(255, 240, 210, 0.16)';
+  for (let c = 0; c < 5; c++) g.fillRect(x0 + c * k + gap * 0.5, top + k * 0.4 + FLAG_WAVE[c] * k + gap * 0.5, k - gap, Math.max(0.6, k * 0.18));
+  // mastro e remate
+  g.fillStyle = '#1E1610';
+  g.fillRect(sx - k * 0.3, top - k * 0.2, k * 0.55, poleH + k * 0.2);
+  g.fillStyle = '#5A4330';
+  g.fillRect(sx - k * 0.18, top, k * 0.2, poleH - k * 0.2);
+  g.fillStyle = '#1E1610';
+  g.fillRect(sx - k * 0.62, top - k * 1.05, k * 1.2, k * 1.0);
+  g.fillStyle = '#E0B54E';
+  g.fillRect(sx - k * 0.48, top - k * 0.92, k * 0.92, k * 0.74);
 }

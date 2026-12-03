@@ -524,6 +524,25 @@ button.carta { transition: transform 0.12s, border-color 0.12s; }
 /* ------------------------------------------------------------ movimento */
 
 .sem-movimento *, .sem-movimento *::before { transition: none !important; animation: none !important; }
+/* ------------------------------------------------------------ esconder painéis */
+
+.recolher { position: absolute; top: 6px; right: 6px; min-height: 22px; padding: 2px 5px; opacity: 0.8; }
+.recolher:hover, .recolher:focus-visible { opacity: 1; }
+.cronica-mini { position: relative; padding-right: 36px; }
+.cronica-botoes { flex: none; }
+.legenda { position: relative; padding-right: 34px; }
+.legenda .recolher { top: 2px; right: 3px; min-height: 20px; }
+.aba-oculta { align-self: flex-start; background: rgba(22, 17, 13, 0.86); }
+.potencia { position: relative; padding-right: 34px; }
+.potencia.recolhida { padding: 9px 34px 7px 9px; align-items: center; }
+.potencia.recolhida .decreto { margin-top: 4px; }
+.minimapa .linha .btn.icon { padding: 3px 6px; }
+.minimapa.recolhido { padding: 6px; }
+.controles-mapa, .alca { display: none; }
+.aba-casa { position: absolute; z-index: 15; top: var(--topo); left: 12px; }
+.visao { position: relative; }
+.visao > .recolher { top: -6px; right: -4px; }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
@@ -545,13 +564,25 @@ button.carta { transition: transform 0.12s, border-color 0.12s; }
   .top-actions .btn:not(.icon) { font-size: 0; gap: 0; }
   .top-actions .btn:not(.icon) .glyph { width: 14px; height: 14px; }
   .painel.esq { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 50vh; border-radius: 0; }
-  .painel.esq:has(.visao) { display: none; }
   .coluna-dir { left: 8px; right: 8px; width: auto; bottom: auto; max-height: calc(48vh - var(--topo)); }
   .painel.dir { max-height: 32vh; overflow: auto; }
   .coluna-dir .avisos { margin-top: 0; }
-  .minimapa { flex-direction: row; padding: 6px; }
-  .minimapa::before, .minimapa canvas, .minimapa .busca { display: none; }
-  .minimapa .linha { justify-content: flex-start; }
+  .minimapa { display: none; }
+  .controles-mapa {
+    display: flex; flex-direction: column; gap: 8px; position: absolute; z-index: 14;
+    right: 10px; bottom: calc(14px + env(safe-area-inset-bottom));
+  }
+  .controles-mapa .btn { width: 46px; height: 46px; justify-content: center; padding: 0; background-color: rgba(43, 38, 33, 0.94); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45); }
+  .jogo:has(.painel.esq:not(.baixo)) .controles-mapa { display: none; }
+  .olho-topo, .aba-casa { display: none; }
+  .jogo:has(.painel.esq.baixo) .controles-mapa { bottom: 128px; }
+  .alca { display: block; width: calc(100% + 28px); height: 26px; margin: -16px -14px 2px; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+  .alca span { display: block; width: 48px; height: 5px; margin: 0 auto; background: var(--aresta); border: 1px solid var(--rejunte); }
+  .alca:focus-visible span { background: var(--ouro); }
+  .painel.esq { padding-bottom: calc(12px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.45); }
+  .painel.esq.baixo { max-height: 112px; overflow: hidden; }
+  .btn, .btn.mini { min-height: 36px; }
+  .recolher, .legenda .recolher { min-height: 26px; }
   .rodape { display: none; }
   .potencia .sub { display: none; }
   .cartas { grid-template-columns: 1fr; }

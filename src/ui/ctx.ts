@@ -1,7 +1,7 @@
 // Contexto compartilhado pela interface da partida.
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { GameHost } from '../app/host';
-import type { Prefs, Store } from '../app/store';
+import { HUD_ALL, HUD_NONE, useStore, type HudPrefs, type Prefs, type Store } from '../app/store';
 import type { Command } from '../game/engine/commands';
 import type { Game, Result } from '../game/engine/core';
 import type { MapView } from '../render/mapview';
@@ -66,6 +66,19 @@ export function useGame(): GameCtx {
   const c = useContext(Ctx);
   if (!c) throw new Error('Contexto da partida ausente');
   return c;
+}
+
+/** O que está à vista na tela da partida e como mudar (botões de esconder). */
+export function useHud(): { hud: HudPrefs; show: (k: keyof HudPrefs, on: boolean) => void; clean: boolean; toggleAll: () => void } {
+  const { prefs } = useGame();
+  const hud = useStore(prefs, (p) => p.hud);
+  const clean = !Object.values(hud).some(Boolean);
+  return {
+    hud,
+    clean,
+    show: (k, on) => prefs.set((p) => ({ hud: { ...p.hud, [k]: on } })),
+    toggleAll: () => prefs.set((p) => ({ hud: Object.values(p.hud).some(Boolean) ? { ...HUD_NONE } : { ...HUD_ALL } })),
+  };
 }
 
 /** Re-renderiza o componente ~10 vezes por segundo enquanto o jogo corre. */

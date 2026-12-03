@@ -1,7 +1,7 @@
 // Tela da partida: o mapa ocupa tudo; painéis flutuam por cima.
 import { useEffect, useMemo, useRef } from 'react';
 import type { GameHost } from '../app/host';
-import { createStore, useStore, type Prefs, type Store } from '../app/store';
+import { HUD_ALL, HUD_NONE, createStore, useStore, type Prefs, type Store } from '../app/store';
 import { play } from '../audio/sfx';
 import { FACTION_STYLES } from '../game/config/factions';
 import { applyCommand, type Command } from '../game/engine/commands';
@@ -14,7 +14,7 @@ import { PowerBar } from './Powers';
 import { SidePanel } from './SidePanel';
 import { TerritoryPanel } from './TerritoryPanel';
 import { TopBar } from './TopBar';
-import { Chronicle, HoverCard, Minimap, Toasts } from './Widgets';
+import { Chronicle, HoverCard, MapControls, Minimap, Toasts } from './Widgets';
 import { n1 } from './format';
 
 interface Props {
@@ -204,13 +204,18 @@ export function GameScreen({ host, prefs, onNewMatch, onMenu }: Props) {
         }
         case 'd': case 'D': ui.set({ panel: u.panel === 'diplomacy' ? 'none' : 'diplomacy' }); break;
         case 'c': case 'C': ui.set({ panel: u.panel === 'chronicle' ? 'none' : 'chronicle' }); break;
+        case 'i': case 'I': {
+          const any = Object.values(prefs.get().hud).some(Boolean);
+          prefs.set({ hud: any ? { ...HUD_NONE } : { ...HUD_ALL } });
+          break;
+        }
         case '/': document.getElementById('busca')?.focus(); e.preventDefault(); break;
         default: break;
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [ui, host, game]);
+  }, [ui, host, game, prefs]);
 
   // altura real da placa superior: os painéis começam logo abaixo dela
   const root = useRef<HTMLDivElement>(null);
@@ -250,6 +255,7 @@ export function GameScreen({ host, prefs, onNewMatch, onMenu }: Props) {
           <Chronicle />
           <Legend />
         </div>
+        <MapControls />
         <HoverCard />
         {mode === 'trade' ? (
           <div className="faixa-modo placa" role="status">

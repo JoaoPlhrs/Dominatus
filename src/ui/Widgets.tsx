@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../app/store';
 import { countOwned } from '../game/engine/core';
 import { canSee } from '../game/systems/visibility';
-import { useGame, useTick } from './ctx';
+import { useGame, useHud, useTick } from './ctx';
 import { clock, n0, pop } from './format';
 import { Glyph, Swatch } from './Glyph';
 
@@ -14,6 +14,7 @@ type Filter = 'tudo' | 'seus' | 'disputas' | 'diplomacia' | 'bots';
 export function Chronicle() {
   useTick();
   const { game, ui, view } = useGame();
+  const { hud, show } = useHud();
   const open = useStore(ui, (u) => u.panel === 'chronicle');
   const [filter, setFilter] = useState<Filter>('seus');
   const s = game.state;
@@ -24,9 +25,19 @@ export function Chronicle() {
     if (t >= 0) { view.current?.focus(t); ui.set({ selected: t }); }
   };
   if (!open) {
+    if (!hud.chronicle) {
+      return (
+        <button className="btn mini aba-oculta" onClick={() => show('chronicle', true)} title="Mostrar as últimas notícias">
+          <Glyph id="cronica" size={12} /> Crônica
+        </button>
+      );
+    }
     return (
       <div className="cronica-mini placa">
-        <button className="btn mini" onClick={() => ui.set({ panel: 'chronicle' })} title="Abrir crônica (C)"><Glyph id="cronica" size={12} /> Crônica</button>
+        <div className="cronica-botoes">
+          <button className="btn mini" onClick={() => ui.set({ panel: 'chronicle' })} title="Abrir crônica (C)"><Glyph id="cronica" size={12} /> Crônica</button>
+          <button className="btn mini icon recolher" onClick={() => show('chronicle', false)} aria-label="Esconder as notícias" title="Esconder as notícias"><Glyph id="abaixo" size={10} /></button>
+        </div>
         <ul>
           {latest.map((e) => (
             <li key={e.id} className={e.important ? 'imp' : ''}>
@@ -74,6 +85,7 @@ export function Chronicle() {
 
 export function Minimap() {
   const { game, view } = useGame();
+  const { hud, show } = useHud();
   const ref = useRef<HTMLCanvasElement>(null);
   const aspect = game.map.height / game.map.width;
   // ocupa a largura da coluna, sem passar de 190 px de altura
@@ -102,10 +114,17 @@ export function Minimap() {
   };
   const me = game.state.human;
   return (
-    <div className="minimapa placa">
-      <Search />
-      <canvas ref={ref} width={W * 2} height={H * 2} style={{ width: W, height: H }} onPointerDown={click} aria-label="Minimapa: clique para mover a vista" role="img" />
+    <div className={`minimapa placa ${hud.minimap ? '' : 'recolhido'}`}>
+      {hud.minimap ? (
+        <>
+          <Search />
+          <canvas ref={ref} width={W * 2} height={H * 2} style={{ width: W, height: H }} onPointerDown={click} aria-label="Minimapa: clique para mover a vista" role="img" />
+        </>
+      ) : null}
       <div className="linha">
+        <button className="btn mini icon" onClick={() => show('minimap', !hud.minimap)} aria-label={hud.minimap ? 'Esconder o minimapa' : 'Mostrar o minimapa'} title={hud.minimap ? 'Esconder o minimapa e a busca' : 'Mostrar o minimapa e a busca'}>
+          <Glyph id={hud.minimap ? 'abaixo' : 'mundo'} size={11} />
+        </button>
         <button className="btn mini" onClick={() => { const pl = game.state.players[me]; if (pl && pl.capital >= 0) view.current?.focus(pl.capital); }} disabled={me < 0 || game.state.players[me]?.capital < 0} title="Voltar à capital (H)">
           <Glyph id="casa" size={12} /> Capital
         </button>
@@ -192,6 +211,27 @@ export function Toasts() {
         </div>
       ))}
     </div>
+  );
+}
+
+// ------------------------------------------------------------ botões do mapa (celular)
+
+/** No celular, o minimapa e a crônica dão lugar a botões redondos no canto. */
+export function MapControls() {
+  useTick();
+  const { game, view, ui } = useGame();
+  const { hud, show, clean, toggleAll } = useHud();
+  const me = game.state.human;
+  const cap = me >= 0 ? game.state.players[me]?.capital ?? -1 : -1;
+  if (game.state.phase === 'spawn') return null;
+  return (
+    <nav className="controles-mapa" aria-label="Controles do mapa">
+      <button className={`btn icon ${clean ? 'on' : ''}`} onClick={toggleAll} aria-pressed={clean} aria-label={clean ? 'Mostrar os painéis' : 'Esconder os painéis'} title={clean ? 'Mostrar os painéis' : 'Esconder os painéis'}><Glyph id="olho" size={16} /></button>
+      <button className={`btn icon ${hud.overview ? 'on' : ''}`} onClick={() => { ui.set({ selected: -1 }); show('overview', true); }} disabled={me < 0} aria-label="Sua casa: mobilização e resposta automática" title="Sua casa"><Glyph id="coroa" size={16} /></button>
+      <button className="btn icon" onClick={() => ui.set({ panel: 'chronicle' })} aria-label="Crônica" title="Crônica"><Glyph id="cronica" size={16} /></button>
+      <button className="btn icon" onClick={() => view.current?.fitAll()} aria-label="Mapa inteiro" title="Mapa inteiro"><Glyph id="mundo" size={16} /></button>
+      <button className="btn icon" onClick={() => { if (cap >= 0) { view.current?.focus(cap); ui.set({ selected: cap }); } }} disabled={cap < 0} aria-label="Voltar à capital" title="Voltar à capital"><Glyph id="casa" size={16} /></button>
+    </nav>
   );
 }
 

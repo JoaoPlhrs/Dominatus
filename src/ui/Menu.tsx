@@ -95,8 +95,8 @@ export function Menu({ initial, reducedMotion, onStart, onOnline, loading, error
       <Backdrop mapId={st.mapId} reducedMotion={reducedMotion} onError={setMapErr} />
       <main className="menu-placa placa">
         <header className="logo">
-          <h1 aria-label="Dominatus">DOMINATVS</h1>
-          <p>Estratégia territorial em tempo real. Construa, dispute fronteiras e negocie alianças num mapa feito de pedra.</p>
+          <h1>Dominatus</h1>
+          <p>Estratégia territorial em tempo real, grátis no navegador. Construa, dispute fronteiras e negocie alianças num mapa feito de pedra, sozinho ou online. <a className="link" href="./sobre/">Como jogar</a></p>
         </header>
         <div className="abas-menu" role="tablist" aria-label="Tipo de partida">
           <button role="tab" type="button" aria-selected={tab === 'solo'} className={tab === 'solo' ? 'on' : ''} onClick={() => setTab('solo')}>
@@ -223,7 +223,7 @@ export function Menu({ initial, reducedMotion, onStart, onOnline, loading, error
         )}
       </main>
       <footer className="creditos">
-        Fronteiras e população: Natural Earth (domínio público), simplificadas para o jogo. Divisões e nomes servem à jogabilidade e não expressam posição política. Arquipélago, Mar Interior e Pangeia são fictícios.
+        Fronteiras e população: Natural Earth (domínio público), simplificadas para o jogo. Divisões e nomes servem à jogabilidade e não expressam posição política. Arquipélago, Mar Interior e Pangeia são fictícios. <a className="link" href="./sobre/">Sobre o jogo</a>
       </footer>
     </div>
   );

@@ -11,6 +11,14 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
+
+# Endereço público e códigos de verificação dos buscadores. Para preencher os
+# códigos: Settings → Secrets and variables → Actions → Variables.
+env:
+  SITE_URL: ${{ vars.SITE_URL || 'https://joaoplhrs.github.io/Dominatus/' }}
+  GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+  BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
 
 concurrency:
   group: pages
@@ -40,5 +48,29 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # Se o Pages ainda estiver em "Deploy from a branch", o GitHub publica
+      # também os arquivos crus do ramo (que não rodam o jogo). Espera essa
+      # publicação terminar para que a versão construída fique por último.
+      - name: Esperar a publicação automática do ramo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 40); do
+            n=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=${{ github.sha }}&per_page=30" \
+              --jq '[.workflow_runs[] | select(.name == "pages build and deployment" and .status != "completed")] | length' || echo 0)
+            [ "$n" = "0" ] && break
+            sleep 6
+          done
       - id: deployment
         uses: actions/deploy-pages@v4
+      # Avisa Bing, Yandex e outros buscadores do protocolo IndexNow que as
+      # páginas mudaram. Falhar aqui não impede a publicação.
+      - name: Avisar os buscadores (IndexNow)
+        continue-on-error: true
+        run: |
+          KEY=cb829a05e1aa15512cc4ee9820d27adf
+          HOST=$(echo "$SITE_URL" | sed -E 's#^https?://([^/]+).*#\1#')
+          curl -sS -X POST https://api.indexnow.org/indexnow \
+            -H 'Content-Type: application/json; charset=utf-8' \
+            -d "{\"host\":\"$HOST\",\"key\":\"$KEY\",\"keyLocation\":\"${SITE_URL}${KEY}.txt\",\"urlList\":[\"${SITE_URL}\",\"${SITE_URL}sobre/\"]}" \
+            -w '\nHTTP %{http_code}\n'

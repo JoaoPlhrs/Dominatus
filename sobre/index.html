@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Como jogar Dominatus: modos, mapas e jogo online</title>
+    <meta name="description" content="Guia do Dominatus, jogo de estratégia territorial grátis no navegador: como jogar, o modo Ascensão com 16 potências, os 13 mapas e como criar uma sala online com amigos." />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="%SITE_URL%sobre/" />
+    <meta name="theme-color" content="#231D18" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="../favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Dominatus" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:url" content="%SITE_URL%sobre/" />
+    <meta property="og:title" content="Como jogar Dominatus" />
+    <meta property="og:description" content="Modos, mapas, as 16 potências do modo Ascensão e como jogar online com amigos." />
+    <meta property="og:image" content="%SITE_URL%og-image.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "name": "Como jogar Dominatus",
+        "url": "%SITE_URL%sobre/",
+        "inLanguage": "pt-BR",
+        "about": { "@id": "%SITE_URL%#jogo" },
+        "isPartOf": { "@id": "%SITE_URL%#site" },
+        "breadcrumb": {
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            { "@type": "ListItem", "position": 1, "name": "Dominatus", "item": "%SITE_URL%" },
+            { "@type": "ListItem", "position": 2, "name": "Como jogar", "item": "%SITE_URL%sobre/" }
+          ]
+        }
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Castoro+Titling&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --fundo: #1d1814; --placa: #2b2621; --rejunte: #16110d; --aresta: #5e5244;
+        --texto: #f1e9d8; --texto-2: #c9bea9; --texto-3: #9c917d;
+        --ouro: #d9ae4a; --ouro-claro: #f2cf6b; --mar: #18454d;
+        --titulo: 'Castoro Titling', 'Trajan Pro', 'Times New Roman', serif;
+        --corpo: 'Alegreya Sans', 'Segoe UI', system-ui, sans-serif;
+        color-scheme: dark;
+      }
+      * { box-sizing: border-box; }
+      html { background: var(--fundo); }
+      body { margin: 0; background: var(--fundo); color: var(--texto); font: 400 17px/1.6 var(--corpo); }
+      a { color: var(--ouro-claro); text-underline-offset: 3px; }
+      a:focus-visible { outline: 2px solid var(--ouro-claro); outline-offset: 3px; }
+      .faixa { height: 10px; background: repeating-linear-gradient(90deg, var(--ouro) 0 9px, #1c1713 9px 10px, #b8574a 10px 19px, #1c1713 19px 20px); }
+      header.topo { max-width: 1060px; margin: 0 auto; padding: 32px 16px 8px; display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); }
+      .marca { font: 400 clamp(34px, 7vw, 58px)/1 var(--titulo); letter-spacing: 0.07em; color: var(--ouro-claro); margin: 0; }
+      .lema { margin: 12px 0 0; color: var(--texto-2); font-size: 19px; max-width: 46ch; }
+      .jogar { display: inline-block; margin-top: 18px; padding: 11px 20px; background: var(--ouro); color: #1e160c; font-weight: 700; text-decoration: none; border: 1px solid var(--rejunte); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.2); }
+      .jogar:hover { background: var(--ouro-claro); }
+      figure { margin: 0; border: 1px solid var(--rejunte); background: var(--mar); }
+      figure img { display: block; width: 100%; height: auto; }
+      main { max-width: 1060px; margin: 0 auto; padding: 8px 16px 48px; }
+      section { padding: 26px 0 6px; border-top: 1px solid #3a332b; margin-top: 22px; }
+      h2 { font: 400 26px/1.2 var(--titulo); letter-spacing: 0.04em; color: var(--ouro-claro); margin: 0 0 12px; }
+      h3 { font-size: 18px; margin: 18px 0 4px; color: var(--texto); }
+      p, li { max-width: 72ch; color: var(--texto-2); }
+      strong { color: var(--texto); }
+      ol, ul { padding-left: 22px; }
+      li { margin: 4px 0; }
+      .tabela { overflow-x: auto; }
+      table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 15.5px; }
+      th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #3a332b; vertical-align: top; }
+      th { color: var(--texto); font-weight: 700; background: var(--placa); }
+      td { color: var(--texto-2); }
+      dt { font-weight: 700; color: var(--texto); margin-top: 14px; }
+      dd { margin: 2px 0 0; color: var(--texto-2); max-width: 72ch; }
+      footer { max-width: 1060px; margin: 0 auto; padding: 20px 16px 40px; color: var(--texto-3); font-size: 14.5px; border-top: 1px solid #3a332b; }
+      @media (min-width: 860px) {
+        header.topo { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; padding-top: 48px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="faixa" aria-hidden="true"></div>
+    <header class="topo">
+      <div>
+        <p class="marca">Dominatus</p>
+        <h1 class="lema">Jogo de estratégia territorial em tempo real, grátis e direto no navegador.</h1>
+        <a class="jogar" href="../">Jogar agora</a>
+      </div>
+      <figure>
+        <img src="../og-image.jpg" width="1200" height="630" alt="Mapa da Europa em mosaico de pedra, com as facções coloridas e uma bandeira em cada capital" />
+      </figure>
+    </header>
+    <main>
+      <section aria-labelledby="o-que-e">
+        <h2 id="o-que-e">O que é</h2>
+        <p>Dominatus é um jogo de estratégia em tempo real sobre território. Cada facção começa com uma só região, a capital, e cresce disputando as vizinhas. O mapa inteiro é desenhado como um mosaico de pedra, com cada facção numa cor e num padrão próprios.</p>
+        <p>Não precisa instalar nada nem criar conta: o jogo abre no navegador do computador ou do celular. Dá para jogar sozinho contra rivais controlados pelo computador ou online com outras pessoas.</p>
+      </section>
+
+      <section aria-labelledby="como-jogar">
+        <h2 id="como-jogar">Como jogar</h2>
+        <ol>
+          <li>Escolha o mapa, sua cor, o número de rivais e a dificuldade.</li>
+          <li>Clique num território para começar. Ele vira sua capital.</li>
+          <li><strong>Tesouro</strong> paga obras e disputas. <strong>Reserva</strong> é a força que você usa para atacar e defender. Os dois crescem com a população dos seus territórios.</li>
+          <li>Construa centros urbanos, centros comerciais, defesas e bases terrestres, navais e aéreas para render mais e lutar melhor.</li>
+          <li>Para avançar, selecione um vizinho e planeje uma disputa: escolha o trecho da fronteira, quanto da reserva comprometer e veja o risco antes de confirmar.</li>
+          <li>Na diplomacia, proponha alianças, pactos de não agressão e tréguas.</li>
+          <li>Vence quem mantiver a meta de domínio do mapa por 20 segundos, eliminar os rivais ou tiver mais pontos quando o tempo acabar.</li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="online">
+        <h2 id="online">Jogar online com amigos</h2>
+        <p>Na aba <strong>Online</strong> do menu há três caminhos:</p>
+        <ul>
+          <li><strong>Partida pública</strong>: entra numa sala com qualquer pessoa que esteja procurando partida no mesmo modo.</li>
+          <li><strong>Sala privada</strong>: cria uma sala e mostra um código de 6 dígitos para passar aos amigos.</li>
+          <li><strong>Entrar com código</strong>: digita o código que o amigo passou.</li>
+        </ul>
+        <p>Cada sala recebe até 8 pessoas, e bots completam as vagas. A conexão é direta entre os navegadores, sem cadastro.</p>
+      </section>
+
+      <section aria-labelledby="ascensao">
+        <h2 id="ascensao">Modo Ascensão: 16 potências</h2>
+        <p>No modo Ascensão, jogado online, cada pessoa recebe três cartas de potência sorteadas e escolhe uma para a partida inteira. Cada potência muda a economia e a guerra e tem uma mecânica própria, que pode ser um decreto com recarga ou uma regra permanente.</p>
+        <div class="tabela">
+          <table>
+            <thead><tr><th scope="col">Potência</th><th scope="col">Inspiração</th><th scope="col">Mecânica</th></tr></thead>
+            <tbody>
+              <tr><td>Coroa Imperial</td><td>impérios coloniais europeus</td><td>Anexação: toma um território neutro vizinho sem disputa, pagando em tesouro</td></tr>
+              <tr><td>Estado-Quartel</td><td>militarismo prussiano</td><td>Mobilização Geral: enche a reserva de uma vez, ao custo de estabilidade</td></tr>
+              <tr><td>Socialismo de Mercado</td><td>modelo chinês</td><td>Zona Econômica Especial: até 3 territórios com renda muito maior</td></tr>
+              <tr><td>República Mercantil</td><td>Veneza e a Liga Hanseática</td><td>Contratar Mercenários: compra reserva com tesouro a preço fixo</td></tr>
+              <tr><td>Talassocracia</td><td>potências navais</td><td>Desembarque: ataques por mar mais fortes e mais rápidos</td></tr>
+              <tr><td>Horda das Estepes</td><td>impérios nômades</td><td>Saque: cada conquista rende tesouro na hora</td></tr>
+              <tr><td>Federação</td><td>Estados Unidos e Alemanha</td><td>Milícias Estaduais: cada território refaz sozinho a própria defesa</td></tr>
+              <tr><td>Regime do Fervor</td><td>mobilização ideológica do século XX</td><td>Fervor: a defesa cresce com a estabilidade</td></tr>
+              <tr><td>Tecnocracia</td><td>Singapura</td><td>Inovação: cada obra concluída aumenta a renda para sempre</td></tr>
+              <tr><td>Autocracia</td><td>regimes de partido único</td><td>Lei Marcial: estabilidade e defesa maiores por um tempo, com renda menor</td></tr>
+              <tr><td>Liga de Cidades</td><td>cidades-Estado gregas</td><td>Liga: cada aliança ativa dá renda e defesa</td></tr>
+              <tr><td>Estado de Bem-Estar</td><td>modelo nórdico</td><td>Rede de Proteção: a estabilidade resiste a dívidas e disputas</td></tr>
+              <tr><td>Hegemonia Liberal</td><td>influência dos EUA no pós-guerra</td><td>Sanções: corta a renda e o comércio de um rival por 45 s</td></tr>
+              <tr><td>Vanguarda Revolucionária</td><td>movimentos revolucionários</td><td>Agitação: mais força contra territórios instáveis e facções maiores</td></tr>
+              <tr><td>Fortaleza Isolada</td><td>Japão Tokugawa</td><td>Fechar Fronteiras: ataques contra você ficam mais lentos e fracos por 40 s</td></tr>
+              <tr><td>Petroestado</td><td>economias do Golfo</td><td>Fundo Soberano: o tesouro rende juros</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section aria-labelledby="mapas">
+        <h2 id="mapas">Mapas</h2>
+        <p>São 13 mapas, feitos a partir de dados públicos do Natural Earth ou gerados por procedimento:</p>
+        <ul>
+          <li><strong>Mundo XL</strong>: 1.828 territórios, com os estados, províncias e regiões de cada país. Partidas de 45 minutos.</li>
+          <li><strong>Mundo</strong>: 237 territórios em todos os continentes.</li>
+          <li><strong>Europa</strong>, <strong>Ásia</strong>, <strong>África</strong>, <strong>América do Sul</strong>, <strong>América do Norte</strong>, <strong>Oceania</strong>, <strong>Oriente Médio</strong> e <strong>Sudeste Asiático</strong>: de 35 a 130 territórios.</li>
+          <li><strong>Arquipélago</strong>, <strong>Mar Interior</strong> e <strong>Pangeia</strong>: mundos fictícios, com reinos inventados.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="perguntas">
+        <h2 id="perguntas">Perguntas frequentes</h2>
+        <dl>
+          <dt>Dominatus é grátis?</dt>
+          <dd>Sim. Não tem compras, anúncios nem cadastro.</dd>
+          <dt>Precisa baixar ou instalar?</dt>
+          <dd>Não. O jogo roda no navegador. No celular, dá para adicioná-lo à tela inicial pelo menu do navegador.</dd>
+          <dt>Funciona no celular?</dt>
+          <dd>Sim. Arraste para mover o mapa, use dois dedos para aproximar e toque num território para ver os detalhes. Os painéis podem ser recolhidos para sobrar mais mapa.</dd>
+          <dt>Como jogo com um amigo?</dt>
+          <dd>Abra a aba Online, crie uma sala privada e passe o código de 6 dígitos. Seu amigo usa “Entrar com código”.</dd>
+          <dt>Quantas pessoas cabem numa partida?</dt>
+          <dd>Até 8 pessoas por sala online. No modo sozinho, de 1 a 11 rivais controlados pelo computador.</dd>
+          <dt>Quanto dura uma partida?</dt>
+          <dd>De 15 a 45 minutos, conforme o mapa. O tempo-limite pode ser ajustado no menu.</dd>
+        </dl>
+      </section>
+    </main>
+    <footer>
+      <p>Dominatus é um projeto independente. Fronteiras e populações vêm do Natural Earth (domínio público), simplificadas para o jogo; as divisões não expressam posição política. <a href="../">Voltar ao jogo</a>.</p>
+    </footer>
+  </body>
+</html>

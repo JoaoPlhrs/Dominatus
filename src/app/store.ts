@@ -27,12 +27,36 @@ export function useStore<T extends object, R>(store: Store<T>, sel: (s: T) => R)
 
 // ------------------------------------------------------------ preferências
 
+/** O que fica à vista durante a partida (botões de esconder). */
+export interface HudPrefs {
+  chronicle: boolean;
+  legend: boolean;
+  minimap: boolean;
+  power: boolean;
+  /** população e estabilidade na barra superior */
+  stats: boolean;
+  /** painel "Sua casa" quando nenhum território está selecionado */
+  overview: boolean;
+}
+
+export const HUD_ALL: HudPrefs = { chronicle: true, legend: true, minimap: true, power: true, stats: true, overview: true };
+export const HUD_NONE: HudPrefs = { chronicle: false, legend: false, minimap: false, power: false, stats: false, overview: false };
+
+function narrowScreen(): boolean {
+  try {
+    return window.innerWidth <= 760;
+  } catch {
+    return false;
+  }
+}
+
 export interface Prefs {
   reducedMotion: boolean;
   sound: boolean;
   volume: number;
   showLabels: boolean;
   tutorialDone: boolean;
+  hud: HudPrefs;
 }
 
 const PREFS_KEY = 'dominatus.prefs.v1';
@@ -46,10 +70,13 @@ function systemReducedMotion(): boolean {
 }
 
 export function loadPrefs(): Prefs {
-  const base: Prefs = { reducedMotion: systemReducedMotion(), sound: true, volume: 0.5, showLabels: true, tutorialDone: false };
+  const base: Prefs = { reducedMotion: systemReducedMotion(), sound: true, volume: 0.5, showLabels: true, tutorialDone: false, hud: { ...HUD_ALL, overview: !narrowScreen() } };
   try {
     const raw = localStorage.getItem(PREFS_KEY);
-    if (raw) return { ...base, ...(JSON.parse(raw) as Partial<Prefs>) };
+    if (raw) {
+      const saved = JSON.parse(raw) as Partial<Prefs>;
+      return { ...base, ...saved, hud: { ...base.hud, ...(saved.hud ?? {}) } };
+    }
   } catch {
     /* armazenamento indisponível: usa o padrão */
   }

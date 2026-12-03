@@ -3,7 +3,7 @@ import type { Speed } from '../app/host';
 import { RULES } from '../game/config/rules';
 import { countOwned } from '../game/engine/core';
 import { reserveInfo } from '../game/systems/formulas';
-import { useGame, useTick } from './ctx';
+import { useGame, useHud, useTick } from './ctx';
 import { clock, n0, n1, pct, pop, signed } from './format';
 import { Glyph } from './Glyph';
 
@@ -23,6 +23,7 @@ function Stat({ glyph, label, value, sub, tip, tone }: { glyph: Parameters<typeo
 export function TopBar() {
   useTick();
   const { game, host, ui } = useGame();
+  const { hud, clean, toggleAll } = useHud();
   const s = game.state;
   const p = s.human;
   const pl = p >= 0 ? s.players[p] : null;
@@ -64,14 +65,14 @@ export function TopBar() {
               sub={` de ${n0(ri.cap)}`}
               tip={`Reserva livre ${n0(pl.reserve)}, estacionada nos territórios ${n0(ri.stationed)}, limite ${n0(ri.cap)}. Gera ${n1(ri.regen)}/s (mais devagar perto do limite). Prontidão ${pct(pl.readiness)}: cai ao lançar disputas e multiplica a força.`}
             />
-            <Stat glyph="populacao" label="População" value={pop(popT)} tip="Soma da população dos seus territórios. Gera renda e reserva; cresce até a capacidade de cada território." />
-            <Stat
+            {hud.stats ? <Stat glyph="populacao" label="População" value={pop(popT)} tip="Soma da população dos seus territórios. Gera renda e reserva; cresce até a capacidade de cada território." /> : null}
+            {hud.stats ? <Stat
               glyph="estabilidade"
               label="Estabilidade"
               value={n ? n0(stab / n) : '—'}
               tone={n && stab / n < 45 ? 'bad' : undefined}
               tip="Média dos seus territórios. Afeta renda, reserva e resistência. Cai em disputas, após conquistas e com tesouro negativo; o domínio grande demais baixa o teto."
-            />
+            /> : null}
             <Stat
               glyph="territorio"
               label="Territórios"
@@ -114,6 +115,9 @@ export function TopBar() {
         </div>
         )}
         <div className="top-actions">
+          <button className={`btn icon olho-topo ${clean ? 'on' : ''}`} onClick={toggleAll} aria-pressed={clean} aria-label={clean ? 'Mostrar os painéis (I)' : 'Esconder os painéis (I)'} title={clean ? 'Mostrar os painéis (I)' : 'Esconder os painéis e deixar só o mapa (I)'}>
+            <Glyph id="olho" size={14} />
+          </button>
           <button className="btn" onClick={() => ui.set((u) => ({ panel: u.panel === 'diplomacy' ? 'none' : 'diplomacy' }))} title="Diplomacia (D)">
             <Glyph id="alianca" size={14} /> Diplomacia
           </button>

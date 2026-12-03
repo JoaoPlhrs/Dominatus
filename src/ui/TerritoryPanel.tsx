@@ -19,7 +19,7 @@ import { isEntrepot, routesOf, tradeSlots } from '../game/systems/trade';
 import { canSee } from '../game/systems/visibility';
 import { DisputePlanner } from './DisputePlanner';
 import { DisputeCard } from './DisputeCard';
-import { useGame, useTick } from './ctx';
+import { useGame, useHud, useTick } from './ctx';
 import { n0, n1, n2, pct, pop, roman, secs, signed } from './format';
 import { Glyph, Swatch } from './Glyph';
 
@@ -30,9 +30,26 @@ export function TerritoryPanel() {
   const { ui, game } = useGame();
   const sel = useStore(ui, (u) => u.selected);
   const mode = useStore(ui, (u) => u.mode);
+  // no celular o painel vira uma gaveta: dá para baixá-la e ver o mapa
+  // (volta aberta ao escolher outro território)
+  const [lowFor, setLowFor] = useState(-2);
+  const { hud, show } = useHud();
+  const low = lowFor === sel && mode !== 'dispute';
   if (game.state.phase === 'spawn') return null;
+  const overview = mode !== 'dispute' && !(sel >= 0 && game.map.territories[sel]?.playable);
+  if (overview && !hud.overview) {
+    if (game.state.human < 0) return null;
+    return (
+      <button className="btn mini aba-oculta aba-casa" onClick={() => show('overview', true)} title="Mostrar o painel da sua casa (mobilização paga e resposta automática)">
+        <Glyph id="coroa" size={12} /> Sua casa
+      </button>
+    );
+  }
   return (
-    <aside className="painel esq placa" aria-label="Território">
+    <aside className={`painel esq placa ${low ? 'baixo' : ''}`} aria-label="Território">
+      <button type="button" className="alca" onClick={() => setLowFor(low ? -2 : sel)} aria-expanded={!low} aria-label={low ? 'Abrir o painel' : 'Baixar o painel para ver o mapa'}>
+        <span aria-hidden />
+      </button>
       {mode === 'dispute' ? <DisputePlanner /> : sel >= 0 && game.map.territories[sel]?.playable ? <TerritoryDetails t={sel} /> : <FactionOverview />}
     </aside>
   );
@@ -338,6 +355,7 @@ function ForeignActions({ t }: { t: number }) {
 
 function FactionOverview() {
   const { game, act, view, ui } = useGame();
+  const { show } = useHud();
   const s = game.state;
   const me = s.human;
   const [buyPick, setBuy] = useState(50);
@@ -348,6 +366,7 @@ function FactionOverview() {
   const bp = previewBuyReserve(game, me, buy);
   return (
     <div className="detalhes visao">
+      <button className="btn mini icon recolher" onClick={() => show('overview', false)} aria-label="Esconder o painel da sua casa" title="Esconder"><Glyph id="abaixo" size={10} /></button>
       <div className="cab">
         <h2><Swatch style={pl.style} size={18} /> {pl.name}</h2>
         <p className="sub">{st.stone}{pl.eliminated ? '. Facção eliminada.' : ''}</p>

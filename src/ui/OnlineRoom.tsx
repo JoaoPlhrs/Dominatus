@@ -199,7 +199,7 @@ export function OnlineRoom({ session, reducedMotion, onLeave }: { session: Onlin
       <Backdrop mapId={c.mapId} reducedMotion={reducedMotion} />
       <main className={`menu-placa placa ${v.stage === 'draft' ? 'larga' : ''}`}>
         <header className="logo compacto">
-          <h1 aria-label="Dominatus">DOMINATVS</h1>
+          <h1>Dominatus</h1>
           <p>Online, modo {MODE_NAME[c.mode]}.</p>
         </header>
         {content}

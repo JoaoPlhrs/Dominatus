@@ -5,7 +5,8 @@ import { useStore } from '../app/store';
 import { POWERS, POWER_RULES, type PowerId } from '../game/config/powers';
 import { relation } from '../game/engine/core';
 import { effectUntil, previewPower } from '../game/systems/powers';
-import { useGame, useTick } from './ctx';
+import { useGame, useHud, useTick } from './ctx';
+import { Glyph } from './Glyph';
 
 export function Emblem({ id, size = 40 }: { id: PowerId; size?: number }) {
   const rows = POWERS[id].emblem;
@@ -61,6 +62,7 @@ export function PowerCard({ id, chosen, onPick, disabled }: { id: PowerId; chose
 export function PowerBar() {
   useTick();
   const { game, ui, act, toast } = useGame();
+  const { hud, show } = useHud();
   const sel = useStore(ui, (u) => u.selected);
   const [rival, setRival] = useState(-1);
   const s = game.state;
@@ -108,20 +110,23 @@ export function PowerBar() {
         >
           {ready ? m.name : `${m.name} em ${Math.ceil(pw.readyAtS - now)} s`}
         </button>
-        {ready ? <span className="sub">{pv.ok ? pv.text : hint}</span> : null}
+        {ready && hud.power ? <span className="sub">{pv.ok ? pv.text : hint}</span> : null}
       </div>
     );
   }
 
   return (
-    <section className="potencia placa" aria-label={`Potência: ${card.name}`}>
-      <Emblem id={pw.id} size={34} />
+    <section className={`potencia placa ${hud.power ? '' : 'recolhida'}`} aria-label={`Potência: ${card.name}`}>
+      <Emblem id={pw.id} size={hud.power ? 34 : 24} />
       <div className="potencia-txt">
         <strong>{card.name}</strong>
-        <span className="sub">{m.kind === 'passive' ? `${m.name}: ${m.text}` : effects.length ? effects.join('. ') : card.summary}</span>
-        {m.kind === 'passive' && effects.length ? <span className="sub">{effects.join('. ')}</span> : null}
+        {hud.power ? <span className="sub">{m.kind === 'passive' ? `${m.name}: ${m.text}` : effects.length ? effects.join('. ') : card.summary}</span> : null}
+        {hud.power && m.kind === 'passive' && effects.length ? <span className="sub">{effects.join('. ')}</span> : null}
         {action}
       </div>
+      <button className="btn mini icon recolher" onClick={() => show('power', !hud.power)} aria-label={hud.power ? 'Resumir a potência' : 'Mostrar a potência inteira'} title={hud.power ? 'Resumir' : 'Mostrar tudo'}>
+        <Glyph id={hud.power ? 'abaixo' : 'olho'} size={10} />
+      </button>
     </section>
   );
 }

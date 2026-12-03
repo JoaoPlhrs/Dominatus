@@ -1,0 +1,23 @@
+{
+  "name": "Dominatus: estratégia territorial",
+  "short_name": "Dominatus",
+  "description": "Jogo de estratégia territorial em tempo real no navegador. Conquiste territórios, negocie alianças e jogue online com amigos.",
+  "lang": "pt-BR",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#1D1814",
+  "theme_color": "#231D18",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "og-image.jpg", "sizes": "1200x630", "type": "image/jpeg", "form_factor": "wide", "label": "Mapa da Europa em mosaico com as facções" }
+  ]
+}

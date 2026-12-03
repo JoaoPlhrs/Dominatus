@@ -86,6 +86,9 @@ a cada push no ramo principal. Falta só um ajuste, feito uma vez no GitHub:
 
 O endereço fica `https://<usuário>.github.io/Dominatus/`.
 
+Para o site aparecer no Google, siga também os passos de
+[docs/seo.md](docs/seo.md#o-que-você-precisa-fazer-uma-vez).
+
 ### Vercel
 
 O `vercel.json` já diz tudo o que a Vercel precisa (Vite, `npm run build`,
@@ -144,7 +147,8 @@ npm run build:artifact
 
 Atalhos (partida sozinho): Espaço pausa; 1, 2 e 3 mudam a velocidade; setas movem o mapa; + e −
 dão zoom; H volta à capital; 0 mostra o mapa inteiro; D abre a diplomacia;
-C abre a crônica; / busca um território; Esc fecha painéis e abre o menu.
+C abre a crônica; I esconde ou mostra os painéis (também pelo botão do olho);
+/ busca um território; Esc fecha painéis e abre o menu.
 
 ## Jogar online
 
@@ -224,6 +228,9 @@ troca a lista de relés.
   de neve e resultados das simulações.
 - [docs/map-data.md](docs/map-data.md): fontes, licença e transformações dos
   mapas.
+- [docs/seo.md](docs/seo.md): o que faz o site aparecer no Google e em
+  assistentes de IA, e os passos que dependem da sua conta (Search Console,
+  Bing, descrição do repositório).
 
 ## Limitações conhecidas
 
@@ -250,8 +257,9 @@ troca a lista de relés.
   que um jogador veria e não recebem recursos extras.
 - **Sem salvar partida.** O navegador guarda só as opções do menu e as
   preferências.
-- **Celular**: a interface se adapta a telas estreitas, mas foi testada só em
-  emulação (390 × 844) e pensada primeiro para mouse e teclado.
+- **Celular**: no celular, o minimapa e a crônica viram botões no canto do
+  mapa e o painel do território vira uma gaveta que se baixa pela alça. Foi
+  testado só em emulação (390 × 844), não num aparelho de verdade.
 - **Acessibilidade**: a posse nunca depende só da cor (cada facção tem um
   padrão), há dicas em todos os números e opção de reduzir movimento. O mapa é
   um canvas: leitores de tela usam os painéis e a busca, não o mapa.

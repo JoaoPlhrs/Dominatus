@@ -79,7 +79,7 @@ export function previewTrade(game: Game, p: number, a: number, b: number): Trade
   const value = routeValue(game, a, b, length, partner !== p);
   const mode: TradeRouteState['mode'] = plan.mode === 'air' ? 'land' : plan.mode;
   const res: TradePreview = { ...base, ok: true, value, length, mode, plan, partner };
-  if (used >= slots) return { ...res, ok: false, reason: `Todas as ${slots} vagas de rota estão em uso. Centros comerciais abrem mais vagas.` };
+  if (used >= slots) return { ...res, ok: false, reason: slots === 1 ? 'A única vaga de rota está em uso. Centros comerciais abrem mais vagas.' : `Todas as ${slots} vagas de rota estão em uso. Centros comerciais abrem mais vagas.` };
   return res;
 }
 
@@ -158,5 +158,5 @@ export function stepTrade(game: Game, replan: boolean): void {
 export function tradeSummary(game: Game, p: number): string {
   const rs = game.state.tradeRoutes.filter((r) => r.ownerA === p || r.ownerB === p);
   const active = rs.filter((r) => r.status === 'active');
-  return `${active.length} de ${rs.length} rotas ativas, ${fmt(active.reduce((x, r) => x + r.value, 0))}/s`;
+  return `rotas ativas: ${active.length} de ${rs.length}, ${fmt(active.reduce((x, r) => x + r.value, 0))}/s`;
 }

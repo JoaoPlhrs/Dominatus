@@ -106,6 +106,11 @@ export function fmt(n: number): string {
 }
 
 /** Número com casas decimais fixas e vírgula, como se escreve em português. */
+/** "1 território", "3 territórios". */
+export function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 export function dec(n: number, digits = 2): string {
   return n.toFixed(digits).replace('.', ',');
 }

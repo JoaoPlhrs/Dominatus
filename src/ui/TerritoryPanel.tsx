@@ -9,7 +9,7 @@ import { FACTION_STYLES } from '../game/config/factions';
 import { RULES } from '../game/config/rules';
 import { TERRAIN } from '../game/config/terrain';
 import { sectorName } from '../game/map/graph';
-import { relation, treatyBetween, allianceBetween, type Game } from '../game/engine/core';
+import { plural, relation, treatyBetween, allianceBetween, type Game } from '../game/engine/core';
 import { previewBuild } from '../game/systems/construction';
 import { disputeOn, frontSectors, previewDispute, previewInvest, sectorUsable } from '../game/systems/disputes';
 import { buyReserveCost, previewBuyReserve } from '../game/systems/economy';
@@ -109,7 +109,7 @@ function TerritoryDetails({ t }: { t: number }) {
           <dd>{owner < 0 ? n0(st.guard) : vis ? <>{n0(st.guard)} <small>de {n0(guardCap(game, t))}</small></> : <small>sem visão</small>}</dd>
         </div>
         {owner >= 0 ? <div><dt>Resistência própria</dt><dd>{vis ? n0(localResistance(game, t)) : <small>sem visão</small>}</dd></div> : null}
-        <div><dt>Vizinhos</dt><dd>{neigh.length} <small>({mineNeigh} seus)</small></dd></div>
+        <div><dt>Vizinhos</dt><dd>{neigh.length} <small>({mineNeigh} {mineNeigh === 1 ? 'seu' : 'seus'})</small></dd></div>
       </dl>
       {d ? <DisputeCard d={d} /> : null}
       {owner === me ? <OwnActions t={t} /> : <ForeignActions t={t} />}
@@ -265,7 +265,7 @@ function Logistics({ t }: { t: number }) {
       </section>
       <section>
         <h3>Comércio</h3>
-        <p className="sub">Rotas: {routesOf(game, me).length} de {tradeSlots(game, me)} vagas. Ligam entrepostos (capital, centro comercial ou base naval) seus ou de aliados.</p>
+        <p className="sub">Rotas: {routesOf(game, me).length} de {plural(tradeSlots(game, me), 'vaga', 'vagas')}. Ligam entrepostos (capital, centro comercial ou base naval) seus ou de aliados.</p>
         {isEntrepot(game, t) ? (
           <button className="btn" disabled={routesOf(game, me).length >= tradeSlots(game, me)} onClick={() => ui.set({ mode: 'trade', tradeFrom: t })} title={routesOf(game, me).length >= tradeSlots(game, me) ? 'Sem vagas: construa ou melhore um centro comercial.' : 'Depois clique no destino.'}>
             <Glyph id="rota" size={12} /> Abrir rota a partir daqui

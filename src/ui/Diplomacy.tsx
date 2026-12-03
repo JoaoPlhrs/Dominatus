@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { BOT_PROFILES } from '../game/config/bots';
 import { RULES } from '../game/config/rules';
-import { allianceBetween, alliesOf, countOwned, relation, treatyBetween } from '../game/engine/core';
+import { allianceBetween, alliesOf, countOwned, plural, relation, treatyBetween } from '../game/engine/core';
 import { checkProposal, maxAllies, previewAllyFunds } from '../game/systems/diplomacy';
 import { routesOf, tradeSlots } from '../game/systems/trade';
 import { useGame, useTick } from './ctx';
@@ -52,7 +52,7 @@ export function Diplomacy() {
                 <div>
                   <strong>{p.name}</strong>
                   <span className="sub">
-                    {p.eliminated ? 'Eliminada' : `${n} territórios (${pct(n / total)})`}
+                    {p.eliminated ? 'Eliminada' : `${plural(n, 'território', 'territórios')} (${pct(n / total)})`}
                     {p.profile ? `. Perfil ${BOT_PROFILES[p.profile].label.toLowerCase()}` : ''}
                     {p.reputation < 0 ? `. Reputação ${n0(p.reputation)}` : ''}
                   </span>
@@ -101,7 +101,7 @@ export function Diplomacy() {
         <span className="sub">Até {pct(RULES.diplomacy.fundsTransferMaxShare)} do tesouro por envio, um envio a cada {RULES.diplomacy.fundsTransferCooldownS} s.</span>
       </div>
       <h3>Suas rotas comerciais</h3>
-      <p className="sub">{myRoutes.length} de {tradeSlots(game, me)} vagas em uso. Abra rotas pelo painel de um entreposto (aba Logística).</p>
+      <p className="sub">{myRoutes.length} de {plural(tradeSlots(game, me), 'vaga', 'vagas')} em uso. Abra rotas pelo painel de um entreposto (aba Logística).</p>
       {myRoutes.map((r) => (
         <div key={r.id} className="rota-item">
           <span>{game.map.territories[r.a].name} e {game.map.territories[r.b].name}</span>

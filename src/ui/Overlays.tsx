@@ -5,6 +5,7 @@ import { RULES } from '../game/config/rules';
 import { checkStart, suggestStart } from '../game/engine/create';
 import { territoryIncome } from '../game/systems/formulas';
 import { scoreboard } from '../game/systems/victory';
+import { plural } from '../game/engine/core';
 import { useGame, useTick } from './ctx';
 import { clock, n0, n1, pct, pop } from './format';
 import { Glyph, Swatch } from './Glyph';
@@ -69,7 +70,7 @@ export function EndOverlay() {
         <h2>{ended ? s.winner?.reason : `${pl?.name} perdeu o último território aos ${clock(pl?.eliminatedAtS ?? 0)}.`}</h2>
         {pl ? (
           <dl className="dados linha-dados">
-            <div><dt>Maior extensão</dt><dd>{pl.stats.peakTerritories} territórios</dd></div>
+            <div><dt>Maior extensão</dt><dd>{plural(pl.stats.peakTerritories, 'território', 'territórios')}</dd></div>
             <div><dt>Conquistas</dt><dd>{pl.stats.won}</dd></div>
             <div><dt>Perdas</dt><dd>{pl.stats.lost}</dd></div>
             <div><dt>Construções</dt><dd>{pl.stats.built}</dd></div>

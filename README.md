@@ -9,6 +9,12 @@ pedra.
 
 ![Início de uma partida na Europa](docs/img/partida.jpg)
 
+## Jogar sem instalar
+
+Versão publicada: <https://claude.ai/artifact/1HDewyLApoQfqFyHtvzX1g>. O link
+abre para quem tem acesso a ele; quem é dono da página pode compartilhá-la
+pelo menu de compartilhamento do claude.ai.
+
 ## Requisitos
 
 - Node.js 20 ou mais novo (testado com Node 22.23.5 e npm 10.9.9).

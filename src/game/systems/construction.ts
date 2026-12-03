@@ -1,6 +1,6 @@
 // Construções: prévia, início, melhoria, cancelamento, desmonte e progresso.
 import { BUILDINGS, BUILDING_LIMITS, effectAt, type BuildingType } from '../config/buildings';
-import { fail, fmt, logEvent, ok, territoryName, type Game, type Result } from '../engine/core';
+import { fail, fmt, logEvent, ok, plural, territoryName, type Game, type Result } from '../engine/core';
 import { buildCost, level, territoryIncome } from './formulas';
 
 export interface BuildPreview {
@@ -33,7 +33,7 @@ function effectText(type: BuildingType, lv: number): string {
     case 'city_defense':
       return `Resistência ${pct(effectAt(e.defense, lv))}; evita ${Math.round(effectAt(e.stabilityShield, lv) * 100)}% da perda de estabilidade em disputas.`;
     case 'commercial_hub':
-      return `Renda local ${pct(effectAt(e.income, lv))}, ${effectAt(e.tradeSlots, lv)} vaga(s) de rota comercial, valor das rotas ${pct(effectAt(e.tradeValue, lv))}.`;
+      return `Renda local ${pct(effectAt(e.income, lv))}, ${plural(effectAt(e.tradeSlots, lv), 'vaga', 'vagas')} de rota comercial, valor das rotas ${pct(effectAt(e.tradeValue, lv))}.`;
   }
 }
 

@@ -50,8 +50,8 @@ export function checkProposal(game: Game, from: number, to: number, kind: Propos
       if (rel === 'leaving') return 'A aliança anterior ainda está se encerrando.';
       if (s.timeS < A.allianceCooldownUntilS) return `Depois de romper uma aliança, aguarde ${Math.ceil(A.allianceCooldownUntilS - s.timeS)} s.`;
       const m = maxAllies(game);
-      if (alliesOf(s, from).length >= m) return `Limite de ${m} alianças simultâneas.`;
-      if (alliesOf(s, to).length >= m) return `${B.name} já está no limite de ${m} alianças.`;
+      if (alliesOf(s, from).length >= m) return m === 1 ? 'Limite de uma aliança por vez.' : `Limite de ${m} alianças simultâneas.`;
+      if (alliesOf(s, to).length >= m) return `${B.name} já está no limite de ${m === 1 ? 'uma aliança' : `${m} alianças`}.`;
       return '';
     }
     case 'nap': {
@@ -166,7 +166,7 @@ function checkProposalOnAccept(game: Game, pr: ProposalState): string {
   if (pr.kind === 'alliance') {
     const m = maxAllies(game);
     if (allianceBetween(s, pr.from, pr.to)) return 'já existe uma aliança.';
-    if (alliesOf(s, pr.from).length >= m || alliesOf(s, pr.to).length >= m) return `limite de ${m} alianças.`;
+    if (alliesOf(s, pr.from).length >= m || alliesOf(s, pr.to).length >= m) return m === 1 ? 'limite de uma aliança.' : `limite de ${m} alianças.`;
   }
   if (pr.kind === 'truce' || pr.kind === 'support_request') {
     const d = s.disputes.find((x) => x.id === pr.disputeId);

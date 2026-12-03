@@ -18,6 +18,7 @@ import { MapView } from '../render/mapview';
 import { PaintLayer } from '../render/paintlayer';
 import { clock } from './format';
 import { Glyph } from './Glyph';
+import { GraphicsField } from './GraphicsField';
 
 interface Props {
   host: PaintHost;
@@ -55,7 +56,7 @@ function loadRatio(): number {
 }
 
 let toastSeq = 0;
-const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 1 : 0).replace('.', ',')}%`;
+const pct = (x: number) => `${(x * 100).toFixed(x > 0 && x < 0.01 ? 2 : x < 0.1 ? 1 : 0).replace('.', ',')}%`;
 
 function useHostTick(host: PaintHost): number {
   return useSyncExternalStore(host.subscribe, host.getVersion, host.getVersion);
@@ -247,7 +248,7 @@ export function PaintScreen({ host, prefs, onNewMatch, onMenu }: Props) {
       <PwMapButtons view={view} host={host} />
       <PwSpawn host={host} />
       <PwEnd host={host} me={me} onNewMatch={onNewMatch} onMenu={onMenu} />
-      <PwMenu host={host} ui={ui} onMenu={onMenu} />
+      <PwMenu host={host} ui={ui} prefs={prefs} onMenu={onMenu} />
       <PwLost host={host} onMenu={onMenu} />
     </div>
   );
@@ -568,8 +569,9 @@ function PwEnd({ host, me, onNewMatch, onMenu }: { host: PaintHost; me: number; 
   );
 }
 
-function PwMenu({ host, ui, onMenu }: { host: PaintHost; ui: Store<PUI>; onMenu: () => void }) {
+function PwMenu({ host, ui, prefs, onMenu }: { host: PaintHost; ui: Store<PUI>; prefs: Store<Prefs>; onMenu: () => void }) {
   const panel = useStore(ui, (u) => u.panel);
+  const reduced = useStore(prefs, (x) => x.reducedMotion);
   if (panel === 'none') return null;
   const close = () => { ui.set({ panel: 'none' }); host.setPaused(false); };
   return (
@@ -583,6 +585,11 @@ function PwMenu({ host, ui, onMenu }: { host: PaintHost; ui: Store<PUI>; onMenu:
               <button className="btn" onClick={() => ui.set({ panel: 'help' })}>Como jogar</button>
               <button className="btn perigo" onClick={onMenu}>{host.online ? 'Sair da partida' : 'Menu principal'}</button>
             </div>
+            <fieldset className="ajustes">
+              <legend>Ajustes</legend>
+              <label><input type="checkbox" checked={reduced} onChange={(e) => prefs.set({ reducedMotion: e.target.checked })} /> Reduzir movimento</label>
+              <GraphicsField prefs={prefs} />
+            </fieldset>
           </>
         ) : (
           <>

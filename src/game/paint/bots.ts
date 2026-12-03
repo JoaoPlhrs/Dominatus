@@ -50,7 +50,7 @@ function siteFor(game: PaintGame, p: number, kind: PaintBuildingKind, near = -1)
     if (kind === 'forte' && near >= 0) {
       // perto do ponto de contato, um pouco para dentro
       const x0 = near % grid.w, y0 = (near - x0) / grid.w;
-      const x = x0 + Math.round((prand(s) - 0.5) * 10), y = y0 + Math.round((prand(s) - 0.5) * 10);
+      const x = x0 + Math.round((prand(s) - 0.5) * 20), y = y0 + Math.round((prand(s) - 0.5) * 20);
       if (x < 0 || y < 0 || x >= grid.w || y >= grid.h) continue;
       c = y * grid.w + x;
     } else if (kind === 'porto') {
@@ -84,16 +84,16 @@ function think(game: PaintGame, p: number): void {
   // obras
   const want: PaintBuildingKind[] = [];
   const fabricas = countBuildings(s, p, 'fabrica'), cidades = countBuildings(s, p, 'cidade');
-  if (fabricas < 1 + pl.cells / 2500) want.push('fabrica');
-  if (fill > 0.8 || cidades < pl.cells / 3000) want.push('cidade');
-  if (countBuildings(s, p, 'porto') < 1 && pl.cells > 600 && prand(s) < 0.5) want.push('porto');
+  if (fabricas < 1 + pl.cells / 10000) want.push('fabrica');
+  if (fill > 0.8 || cidades < pl.cells / 12000) want.push('cidade');
+  if (countBuildings(s, p, 'porto') < 1 && pl.cells > 2400 && prand(s) < 0.5) want.push('porto');
   let strongest = -1, sd = 0;
   for (const [o] of near) {
     if (o < 0 || s.players[o].kind === 'tribe') continue;
     const d = density(s, o);
     if (d > sd) { sd = d; strongest = o; }
   }
-  if (strongest >= 0 && sd > density(s, p) * 1.2 && countBuildings(s, p, 'forte') < 1 + pl.cells / 3000) want.unshift('forte');
+  if (strongest >= 0 && sd > density(s, p) * 1.2 && countBuildings(s, p, 'forte') < 1 + pl.cells / 12000) want.unshift('forte');
   for (const kind of want) {
     if (pl.gold < buildCost(s, p, kind)) continue;
     siteFor(game, p, kind, kind === 'forte' ? near.get(strongest)?.cell ?? -1 : -1);
@@ -142,7 +142,7 @@ function think(game: PaintGame, p: number): void {
       if (o === p || protectedPair(s, p, o)) continue;
       if (o >= 0 && density(s, o) * 3 > pl.troops * 0.4) continue;
       const x = c % g.w, y = (c - x) / g.w;
-      const d = Math.hypot(x - sx, y - sy) + (o < 0 ? 0 : 40);
+      const d = Math.hypot(x - sx, y - sy) + (o < 0 ? 0 : 80);
       if (d < td) { td = d; target = c; }
     }
     if (target >= 0) applyPaint(game, p, { type: 'boat', cell: target, ratio: 0.4 });

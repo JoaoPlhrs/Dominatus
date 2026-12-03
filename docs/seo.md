@@ -69,6 +69,20 @@ Nada disso dá para fazer pelo código: exige entrar com a sua conta.
   variável `SITE_URL` com o novo endereço para que GitHub Pages e Vercel
   apontem o mesmo `canonical`.
 
+## Dois endereços: escolha um principal
+
+O repositório aponta como site `https://dominatus.vercel.app`, e o fluxo
+também publica no GitHub Pages. Cada build marca a si mesmo como endereço
+oficial (`canonical`), então o Google vê duas cópias do mesmo jogo e escolhe
+uma sozinho. Para evitar isso, escolha um endereço principal (a Vercel é o
+melhor: fica na raiz do domínio, então `robots.txt` e sitemap valem) e crie a
+variável `SITE_URL` com ele (Settings → Secrets and variables → Actions →
+Variables, valor `https://dominatus.vercel.app/`). Depois disso o build do
+Pages aponta o `canonical` para a Vercel, e só ela precisa ir para o Search
+Console. Se usar a Vercel, a propriedade do Search Console é
+`https://dominatus.vercel.app/` e o sitemap é
+`https://dominatus.vercel.app/sitemap.xml`.
+
 ## Quanto tempo e o que mais ajuda
 
 - O Google costuma levar de alguns dias a algumas semanas para indexar um

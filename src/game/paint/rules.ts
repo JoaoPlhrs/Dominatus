@@ -1,19 +1,19 @@
-// Números do PaintWar num só lugar. Células são as da grade (≈ 60 mil de
-// terra por mapa, 90 mil nos mapas-múndi).
+// Números do PaintWar num só lugar. Células são as da grade (≈ 240 mil de
+// terra por mapa, 300 mil nos mapas-múndi).
 import type { PaintBuildingKind } from './types';
 
 export const PAINT = {
   dt: 0.1,
   /** raio da mancha inicial, em células */
-  spawnRadius: 4,
+  spawnRadius: 5,
   /** distância mínima entre pontos de nascimento, em células */
-  spawnGap: 14,
+  spawnGap: 28,
   startTroops: 1200,
   startGold: 300,
 
   troops: {
     base: 1500,
-    perCell: 6,
+    perCell: 5,
     /** cada cidade soma ao teto */
     city: 4000,
     /** recuperação por segundo: (fixa + teto × fração) × (1 − tropas/teto) */
@@ -25,7 +25,7 @@ export const PAINT = {
 
   gold: {
     base: 3,
-    perCell: 0.02,
+    perCell: 0.005,
     fabrica: 14,
     porto: 6,
     /** cada porto ganha isto por porto de outra facção (comércio), até o limite */
@@ -45,7 +45,7 @@ export const PAINT = {
     rateNeutral: 0.14,
     rateEnemy: 0.05,
     /** a frente puxa para o ponto clicado nesta escala (células) */
-    focusScale: 18,
+    focusScale: 36,
     /** recuar devolve esta fração das tropas da frente */
     retreatKeep: 0.75,
   },
@@ -58,36 +58,36 @@ export const PAINT = {
     /** cada obra do mesmo tipo encarece a próxima */
     growth: 1.4,
     /** distância mínima entre obras, em células */
-    gap: 4,
-    fortRadius: 9,
+    gap: 8,
+    fortRadius: 16,
     /** quanto o forte multiplica a defesa das células próximas */
     fortMult: 2.2,
   },
 
   boat: {
     /** células por segundo pela água */
-    speed: 16,
+    speed: 30,
     /** barcos ao mesmo tempo: base + 1 por porto */
     max: 3,
     minTroops: 40,
     /** trajeto máximo em células */
-    maxPath: 1200,
+    maxPath: 2400,
   },
 
   solvent: {
     cost: 3000,
     growth: 1.35,
-    radius: 6,
+    radius: 10,
     /** células por segundo do disparo */
-    speed: 40,
+    speed: 80,
     cooldownS: 20,
   },
 
   tribe: {
     /** tribos têm teto de tropas menor */
     capMult: 0.6,
-    minRadius: 5,
-    maxRadius: 8,
+    minRadius: 7,
+    maxRadius: 12,
   },
 
   victory: {

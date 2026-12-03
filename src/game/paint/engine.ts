@@ -26,6 +26,10 @@ export interface PaintRuntime {
   /** fila e pais da busca pela água (barcos) */
   queue: Int32Array;
   parent: Int32Array;
+  /** células que trocaram de dono desde a última leitura do desenho */
+  changed: number[];
+  /** a lista estourou sem ser lida: o desenho confere a grade inteira */
+  changedOverflow: boolean;
 }
 
 export interface PaintGame {
@@ -70,7 +74,10 @@ export function fmtN(n: number): string {
   const a = Math.abs(n);
   if (a >= 1e6) return `${(n / 1e6).toFixed(a >= 1e7 ? 1 : 2).replace('.', ',')} mi`;
   if (a >= 1e4) return `${(n / 1e3).toFixed(a >= 1e5 ? 0 : 1).replace('.', ',')} mil`;
-  return Math.round(n).toLocaleString('pt-BR');
+  // abaixo de 10 mil: milhar com ponto, sem criar um formatador a cada chamada
+  const r = Math.round(a);
+  const t = r >= 1000 ? `${Math.floor(r / 1000)}.${String(r % 1000).padStart(3, '0')}` : String(r);
+  return n < 0 && r ? `-${t}` : t;
 }
 
 export function logPaint(game: PaintGame, text: string, players: number[], cell = -1): void {
@@ -197,6 +204,8 @@ export function setOwner(game: PaintGame, c: number, p: number): void {
   const old = s.own[c];
   if (old === p) return;
   s.own[c] = p;
+  if (rt.changed.length < 200_000) rt.changed.push(c);
+  else rt.changedOverflow = true;
   if (old >= 0) {
     s.players[old].cells -= 1;
     rt.border[old]?.delete(c);
@@ -228,6 +237,8 @@ function makeRuntime(grid: PaintGrid, players: number): PaintRuntime {
     nb: new Int32Array(4),
     queue: new Int32Array(n),
     parent: new Int32Array(n),
+    changed: [],
+    changedOverflow: true,
   };
 }
 

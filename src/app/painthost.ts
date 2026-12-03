@@ -1,6 +1,7 @@
 // Quem roda uma partida de PaintWar: no próprio aparelho (sozinho) ou em
 // rede (anfitrião e clientes, em net/paintnet.ts). A tela só fala com esta
 // interface.
+import { PERF } from './perf';
 import { tickPaint } from '../game/paint/bots';
 import { applyPaint, type PaintCommand, type PaintGame, type PaintResult } from '../game/paint/engine';
 import { PAINT } from '../game/paint/rules';
@@ -63,7 +64,7 @@ export class LocalPaintHost implements PaintHost {
       const dt = Math.min(0.25, (now - this.last) / 1000);
       this.last = now;
       this.advance(dt);
-      if (now - this.lastEmit > 100) {
+      if (now - this.lastEmit > PERF.uiMs) {
         this.lastEmit = now;
         this.emit();
       }

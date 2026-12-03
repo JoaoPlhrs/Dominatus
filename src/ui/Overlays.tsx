@@ -9,6 +9,7 @@ import { plural } from '../game/engine/core';
 import { useGame, useHud, useTick } from './ctx';
 import { clock, n0, n1, pct, pop } from './format';
 import { Glyph, Swatch } from './Glyph';
+import { GraphicsField } from './GraphicsField';
 
 /** Segundos restantes da escolha simultânea (partida online). */
 function useSpawnClock(): number {
@@ -162,6 +163,7 @@ export function PauseMenu() {
           <legend>Ajustes</legend>
           <label><input type="checkbox" checked={p.reducedMotion} onChange={(e) => prefs.set({ reducedMotion: e.target.checked })} /> Reduzir movimento (sem animações de troca e pulsos)</label>
           <label><input type="checkbox" checked={p.showLabels} onChange={(e) => prefs.set({ showLabels: e.target.checked })} /> Mostrar nomes no mapa</label>
+          <GraphicsField prefs={prefs} />
           <label><input type="checkbox" checked={p.sound} onChange={(e) => prefs.set({ sound: e.target.checked })} /> Sons</label>
           <label className="faixa">Volume <input type="range" min={0} max={1} step={0.05} value={p.volume} onChange={(e) => prefs.set({ volume: Number(e.target.value) })} disabled={!p.sound} /></label>
           {pl ? (

@@ -8,6 +8,7 @@ import type { Game } from '../game/engine/core';
 import { otherSide, type Sector } from '../game/map/graph';
 import { sectorUsable } from '../game/systems/disputes';
 import { isEntrepot } from '../game/systems/trade';
+import { onPerfChange, PERF, reportFrame } from '../app/perf';
 import { drawGlyph, type GlyphId } from './glyphs';
 import { landOverlayTile, patternTile, seaTile, TESS } from './textures';
 
@@ -18,9 +19,20 @@ export type ViewMode = 'normal' | 'spawn' | 'dispute' | 'trade' | 'menu' | 'pain
  * resolução de grade, ampliada com suavização e recortada pela costa real,
  * e desenhos livres em unidades do mapa e em pixels de tela.
  */
+export interface PaintSource {
+  canvas: HTMLCanvasElement;
+  version: number;
+  /** lado de um pixel da imagem, em unidades do mapa */
+  cell: number;
+  /** trecho mudado desde a última entrega, em pixels da imagem (null = tudo) */
+  dirty: [number, number, number, number] | null;
+}
+
 export interface MapLayer {
   /** imagem da tinta (1 pixel por célula) que cobre o mapa inteiro, e sua versão */
-  source(): { canvas: HTMLCanvasElement; version: number; cell: number } | null;
+  source(): PaintSource | null;
+  /** o mapa levou o trecho mudado para a imagem dele */
+  taken(): void;
   drawMap(g: CanvasRenderingContext2D, px: number, now: number): void;
   drawScreen(g: CanvasRenderingContext2D, now: number): void;
   /** há algo se mexendo (barcos, disparos): quadros mais frequentes */
@@ -52,8 +64,6 @@ const NEUTRAL_INK = '#7A6E59';
 const INERT = '#8D8574';
 /** margem das camadas em cache além da tela, em fração da largura/altura por lado */
 const CACHE_PAD = 0.15;
-/** orçamento de pixels do canvas principal (≈ 2560 × 1440) */
-const MAX_PIXELS = 3_700_000;
 const GOLD = '#E2B64A';
 const INK = '#16110D';
 
@@ -132,7 +142,12 @@ export class MapView {
   private layer: MapLayer | null = null;
   /** tinta já recortada pela terra, nas mesmas coordenadas da terra em cache */
   private paintCache: HTMLCanvasElement;
+  /** terra em cache com a tinta já multiplicada: um só desenho por quadro */
+  private compCache: HTMLCanvasElement;
+  private compValid = false;
   private landMask: HTMLCanvasElement;
+  private offPerf: () => void;
+  private sleep = 0;
   private maskValid = false;
   private paintVer = -1;
 
@@ -144,23 +159,47 @@ export class MapView {
     this.seaCache = document.createElement('canvas');
     this.landCache = document.createElement('canvas');
     this.paintCache = document.createElement('canvas');
+    this.compCache = document.createElement('canvas');
     this.landMask = document.createElement('canvas');
+    this.offPerf = onPerfChange(() => this.resize());
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas);
     this.resize();
     this.bindInput();
     this.makeTextures();
-    const loop = () => {
-      if (this.destroyed) return;
-      this.frame();
-      this.raf = requestAnimationFrame(loop);
-    };
-    this.raf = requestAnimationFrame(loop);
+    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  /**
+   * Laço de quadros. Quando nada se mexe, dorme por um intervalo em vez de
+   * pedir um quadro a cada atualização da tela; qualquer gesto acorda.
+   */
+  private loop = () => {
+    this.raf = 0;
+    if (this.destroyed) return;
+    const drew = this.frame();
+    if (drew || this.dirty || this.fly || this.flips.length || performance.now() - this.lastMove < 400) {
+      this.raf = requestAnimationFrame(this.loop);
+    } else {
+      this.sleep = window.setTimeout(() => {
+        this.sleep = 0;
+        if (!this.raf && !this.destroyed) this.raf = requestAnimationFrame(this.loop);
+      }, Math.max(16, (this.anim ? PERF.ambientMs : PERF.idleMs) - 12));
+    }
+  };
+
+  /** Pede um quadro já (gesto, mudança de estado). */
+  private wake(): void {
+    if (this.destroyed || this.raf) return;
+    if (this.sleep) { clearTimeout(this.sleep); this.sleep = 0; }
+    this.raf = requestAnimationFrame(this.loop);
   }
 
   destroy(): void {
     this.destroyed = true;
     cancelAnimationFrame(this.raf);
+    clearTimeout(this.sleep);
+    this.offPerf();
     this.ro.disconnect();
     this.unbind();
   }
@@ -231,12 +270,13 @@ export class MapView {
   setLayer(layer: MapLayer | null): void {
     this.layer = layer;
     this.paintVer = -1;
-    this.dirty = true;
+    this.resize();
   }
 
   setUI(ui: Partial<ViewUI>): void {
     this.ui = { ...this.ui, ...ui };
     this.dirty = true;
+    this.wake();
   }
 
   // ------------------------------------------------------------ câmera
@@ -247,7 +287,7 @@ export class MapView {
     this.h = Math.max(1, r.height);
     // densidade de pixels limitada por um orçamento total: em telas grandes
     // com dpr 2 o canvas teria 8 milhões de pixels para redesenhar
-    this.dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (this.w * this.h))));
+    this.dpr = Math.max(1, Math.min(PERF.maxDpr, window.devicePixelRatio || 1, Math.sqrt(PERF.maxPixels / (this.w * this.h))));
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
     const cw = Math.round(this.w * (1 + 2 * CACHE_PAD) * this.dpr);
@@ -256,16 +296,22 @@ export class MapView {
     this.seaCache.height = ch;
     this.landCache.width = cw;
     this.landCache.height = ch;
-    this.paintCache.width = cw;
-    this.paintCache.height = ch;
-    this.landMask.width = cw;
-    this.landMask.height = ch;
+    // tinta e composição só existem no PaintWar
+    const pw = this.layer ? cw : 1, ph = this.layer ? ch : 1;
+    this.paintCache.width = pw;
+    this.paintCache.height = ph;
+    this.compCache.width = pw;
+    this.compCache.height = ph;
+    this.landMask.width = pw;
+    this.landMask.height = ph;
+    this.compValid = false;
     this.maskValid = false;
     this.paintVer = -1;
     this.cacheView = null;
     this.landDirty = 'all';
     if (this.game) this.updateLimits();
     this.dirty = true;
+    this.wake();
   }
 
   private updateLimits(): void {
@@ -346,6 +392,7 @@ export class MapView {
   private moved(): void {
     this.lastMove = performance.now();
     this.dirty = true;
+    this.wake();
     this.cb.onCamera?.();
   }
 
@@ -474,6 +521,7 @@ export class MapView {
     if (t !== this.hoverT) {
       this.hoverT = t;
       this.dirty = true;
+      this.wake();
     }
     this.cb.onHover?.(t, x, y);
   }
@@ -598,7 +646,8 @@ export class MapView {
     return Math.pow(2, Math.round(Math.log2(target)));
   }
 
-  private frame(): void {
+  /** Desenha se for preciso; devolve se desenhou. */
+  private frame(): boolean {
     const now = performance.now();
     if (this.fly) {
       const k = Math.min(1, (now - this.fly.start) / this.fly.dur);
@@ -615,7 +664,7 @@ export class MapView {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.fillStyle = '#0E2B31';
       g.fillRect(0, 0, this.canvas.width, this.canvas.height);
-      return;
+      return false;
     }
     this.syncOwners();
     const t = this.timeFn();
@@ -623,15 +672,17 @@ export class MapView {
       const since = now - this.lastDraw;
       if (this.anim) {
         // animação de ambiente: ~30 quadros por segundo
-        if (since < 32) return;
+        if (since < PERF.ambientMs) return false;
       } else {
         // só o relógio do jogo andou (números e barras): ~10 por segundo
-        if (t === this.lastT || since < 95) return;
+        if (t === this.lastT || since < PERF.idleMs) return false;
       }
     }
     this.lastT = t;
     this.lastDraw = now;
     this.draw(now);
+    reportFrame(performance.now() - now);
+    return true;
   }
 
   private lastT = -1;
@@ -640,6 +691,7 @@ export class MapView {
   /** Força um redesenho no próximo quadro. */
   invalidate(): void {
     this.dirty = true;
+    this.wake();
   }
 
   private draw(now: number): void {
@@ -657,7 +709,7 @@ export class MapView {
     // zoom passa de um limite ou quando a câmera para em outra escala.
     if (this.cacheStale(interacting)) {
       this.cacheView = { cx: this.cx, cy: this.cy, sc, low: interacting };
-      this.drawSeaLayer(interacting);
+      this.drawSeaLayer(interacting || PERF.lite);
       this.landDirty = 'all';
       this.maskValid = false;
       this.paintVer = -1;
@@ -665,6 +717,7 @@ export class MapView {
     if (this.landDirty) {
       this.drawLandLayer(this.landDirty === 'all' ? null : this.landDirty);
       this.landDirty = null;
+      this.compValid = false;
     }
     const cv = this.cacheView!;
     const k = sc / cv.sc;
@@ -672,23 +725,21 @@ export class MapView {
     let dx = (this.w / 2 + (cv.cx - this.cx) * sc) * dpr - (cw / 2) * k;
     let dy = (this.h / 2 + (cv.cy - this.cy) * sc) * dpr - (ch / 2) * k;
     g.setTransform(1, 0, 0, 1, 0, 0);
+    // tinta do PaintWar: já multiplicada sobre o mosaico, que continua aparecendo
+    let base = this.landCache;
+    if (this.layer) {
+      this.updatePaintCache();
+      base = this.compCache;
+      if (this.layer.animating()) this.anim = true;
+    }
     if (k === 1) {
       // sem reamostrar: a imagem cai inteira em pixels do aparelho
       dx = Math.round(dx);
       dy = Math.round(dy);
-      g.drawImage(this.landCache, dx, dy);
+      g.drawImage(base, dx, dy);
     } else {
       g.imageSmoothingQuality = 'low';
-      g.drawImage(this.landCache, dx, dy, cw * k, ch * k);
-    }
-    // tinta do PaintWar: multiplicada sobre o mosaico, que continua aparecendo
-    if (this.layer) {
-      this.updatePaintCache();
-      g.globalCompositeOperation = 'multiply';
-      if (k === 1) g.drawImage(this.paintCache, dx, dy);
-      else g.drawImage(this.paintCache, dx, dy, cw * k, ch * k);
-      g.globalCompositeOperation = 'source-over';
-      if (this.layer.animating()) this.anim = true;
+      g.drawImage(base, dx, dy, cw * k, ch * k);
     }
 
     // transformação do mapa
@@ -720,11 +771,13 @@ export class MapView {
     this.dirty = false;
   }
 
-  /** Refaz a tinta recortada pela terra quando a imagem da grade muda. */
+  /**
+   * Leva a tinta nova para a terra em cache: amplia a imagem da grade, recorta
+   * pela costa e multiplica sobre o mosaico, só no trecho que mudou.
+   */
   private updatePaintCache(): void {
     const src = this.layer?.source();
     const c = this.paintCache;
-    const g = c.getContext('2d')!;
     if (!this.maskValid && this.landAll) {
       const m = this.landMask.getContext('2d')!;
       m.setTransform(1, 0, 0, 1, 0, 0);
@@ -733,26 +786,61 @@ export class MapView {
       m.fillStyle = '#fff';
       m.fill(this.landAll, 'nonzero');
       this.maskValid = true;
-      this.paintVer = -1;
+      this.compValid = false;
     }
-    if (!src || src.version === this.paintVer) return;
+    if (!src) return;
+    const W = c.width, H = c.height;
+    let rect: [number, number, number, number];
+    if (!this.compValid || this.paintVer < 0 || (src.version !== this.paintVer && !src.dirty)) rect = [0, 0, W, H];
+    else if (src.version === this.paintVer || !src.dirty) return;
+    else {
+      // trecho da imagem da grade em pixels das camadas em cache
+      const cv = this.cacheView!;
+      const f = cv.sc * this.dpr;
+      const ox = W / 2 - cv.cx * f, oy = H / 2 - cv.cy * f;
+      const u = src.cell * f;
+      const [x0, y0, x1, y1] = src.dirty;
+      const pad = u + 2;
+      const rx = Math.max(0, Math.floor(x0 * u + ox - pad)), ry = Math.max(0, Math.floor(y0 * u + oy - pad));
+      const rx1 = Math.min(W, Math.ceil((x1 + 1) * u + ox + pad)), ry1 = Math.min(H, Math.ceil((y1 + 1) * u + oy + pad));
+      rect = [rx, ry, rx1 - rx, ry1 - ry];
+    }
     this.paintVer = src.version;
+    this.compValid = true;
+    this.layer!.taken();
+    if (rect[2] <= 0 || rect[3] <= 0) return;
+    const g = c.getContext('2d')!;
+    g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
+    g.beginPath();
+    g.rect(rect[0], rect[1], rect[2], rect[3]);
+    g.clip();
     g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#fff';
-    g.fillRect(0, 0, c.width, c.height);
+    g.fillRect(rect[0], rect[1], rect[2], rect[3]);
     this.cacheTransform(g);
     g.imageSmoothingEnabled = true;
-    g.imageSmoothingQuality = 'high';
+    g.imageSmoothingQuality = PERF.lite ? 'low' : 'medium';
     g.drawImage(src.canvas, 0, 0, src.canvas.width * src.cell, src.canvas.height * src.cell);
     // fora da terra jogável a tinta não pinta (branco não muda nada no multiply)
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = 'destination-in';
     g.drawImage(this.landMask, 0, 0);
     g.globalCompositeOperation = 'destination-over';
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, c.width, c.height);
-    g.globalCompositeOperation = 'source-over';
+    g.fillRect(rect[0], rect[1], rect[2], rect[3]);
+    g.restore();
+    // mosaico × tinta no mesmo trecho
+    const k = this.compCache.getContext('2d')!;
+    k.save();
+    k.setTransform(1, 0, 0, 1, 0, 0);
+    k.beginPath();
+    k.rect(rect[0], rect[1], rect[2], rect[3]);
+    k.clip();
+    k.globalCompositeOperation = 'copy';
+    k.drawImage(this.landCache, 0, 0);
+    k.globalCompositeOperation = 'multiply';
+    k.drawImage(c, 0, 0);
+    k.restore();
   }
 
   /** As camadas em cache precisam ser refeitas para a vista atual? */

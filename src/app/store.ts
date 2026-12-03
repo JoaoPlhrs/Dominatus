@@ -1,6 +1,7 @@
 // Estado da interface (seleção, modos, preferências) num armazenamento
 // mínimo compatível com useSyncExternalStore.
 import { useSyncExternalStore } from 'react';
+import type { Graphics } from './perf';
 
 export function createStore<T extends object>(initial: T) {
   let state = initial;
@@ -57,6 +58,8 @@ export interface Prefs {
   showLabels: boolean;
   tutorialDone: boolean;
   hud: HudPrefs;
+  /** qualidade gráfica: automático, leve (PC fraco) ou completo */
+  graphics: Graphics;
 }
 
 const PREFS_KEY = 'dominatus.prefs.v1';
@@ -70,7 +73,7 @@ function systemReducedMotion(): boolean {
 }
 
 export function loadPrefs(): Prefs {
-  const base: Prefs = { reducedMotion: systemReducedMotion(), sound: true, volume: 0.5, showLabels: true, tutorialDone: false, hud: { ...HUD_ALL, overview: !narrowScreen() } };
+  const base: Prefs = { reducedMotion: systemReducedMotion(), sound: true, volume: 0.5, showLabels: true, tutorialDone: false, graphics: 'auto', hud: { ...HUD_ALL, overview: !narrowScreen() } };
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (raw) {

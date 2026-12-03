@@ -1,13 +1,14 @@
 // Camada do PaintWar sobre o mapa de mosaico: a tinta de cada facção (uma
 // imagem com um pixel por célula, ampliada com suavização e multiplicada
-// sobre as tesselas), as bordas em tom mais escuro, nomes e tropas no meio
+// sobre as tesselas só no trecho que mudou), as bordas em tom mais escuro, nomes e tropas no meio
 // de cada mancha, obras, barcos, disparos de solvente e as frentes ativas.
 import { cellCenter, LAND } from '../game/paint/grid';
 import { fill, fmtN, type PaintGame } from '../game/paint/engine';
 import { PAINT } from '../game/paint/rules';
 import type { PaintBuildingKind } from '../game/paint/types';
 import { drawGlyph, type GlyphId } from './glyphs';
-import type { MapLayer, MapView } from './mapview';
+import { PERF } from '../app/perf';
+import type { MapLayer, MapView, PaintSource } from './mapview';
 
 export interface PaintUI {
   /** célula sob o ponteiro (−1 = nenhuma) */
@@ -32,20 +33,23 @@ export class PaintLayer implements MapLayer {
   ui: PaintUI = { hover: -1, tool: 'attack', build: 'cidade', reducedMotion: false };
   timeFn: () => number;
 
-  /** imagem da tinta em 2× a grade, com as diagonais arredondadas (Scale2x) */
+  /** imagem da tinta: um pixel por célula da grade */
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private img: ImageData;
-  /** dono de cada subpixel (−2 = fora da terra jogável) */
-  private sub: Int16Array;
   private seen: Int16Array;
   private version = 0;
   private lastCheck = 0;
+  /** trecho (em células) mudado desde a última entrega ao mapa; null = nada */
+  private pending: [number, number, number, number] | null = null;
+  private pendingAll = true;
   private colors: Array<{ inner: [number, number, number]; edge: [number, number, number] }> = [];
 
   private labels: Array<{ p: number; c: number; r: number }> = [];
   private labelsAt = 0;
+  /** distância até a borda, numa grade com metade da resolução */
   private dist: Float32Array;
+  private coarse: Int16Array;
 
   constructor(game: PaintGame, view: MapView, me: number) {
     this.game = game;
@@ -54,13 +58,14 @@ export class PaintLayer implements MapLayer {
     this.timeFn = () => game.state.timeS;
     const { w, h } = game.grid;
     this.canvas = document.createElement('canvas');
-    this.canvas.width = w * 2;
-    this.canvas.height = h * 2;
+    this.canvas.width = w;
+    this.canvas.height = h;
     this.ctx = this.canvas.getContext('2d')!;
-    this.img = this.ctx.createImageData(w * 2, h * 2);
-    this.sub = new Int16Array(w * h * 4).fill(-2);
+    this.img = this.ctx.createImageData(w, h);
     this.seen = new Int16Array(w * h).fill(-1);
-    this.dist = new Float32Array(w * h);
+    const cw = Math.ceil(w / 2), ch = Math.ceil(h / 2);
+    this.dist = new Float32Array(cw * ch);
+    this.coarse = new Int16Array(cw * ch);
     this.refreshColors();
     this.repaintAll();
   }
@@ -82,43 +87,17 @@ export class PaintLayer implements MapLayer {
     });
   }
 
-  private val(c: number): number {
-    return this.game.grid.kind[c] === LAND ? this.game.state.own[c] : -2;
-  }
-
-  /** Scale2x: os quatro subpixels da célula, arredondando degraus diagonais. */
-  private expand(c: number): void {
-    const { w, h } = this.game.grid;
-    const x = c % w, y = (c - x) / w;
-    const P = this.val(c);
-    const A = y > 0 ? this.val(c - w) : -2;
-    const B = x < w - 1 ? this.val(c + 1) : -2;
-    const C = x > 0 ? this.val(c - 1) : -2;
-    const D = y < h - 1 ? this.val(c + w) : -2;
-    const W2 = w * 2;
-    const i = y * 2 * W2 + x * 2;
-    const sub = this.sub;
-    // só arredonda para dentro de terra jogável (a costa já vem do recorte)
-    sub[i] = C === A && C !== D && A !== B && A !== -2 ? A : P;
-    sub[i + 1] = A === B && A !== C && B !== D && B !== -2 ? B : P;
-    sub[i + W2] = D === C && D !== B && C !== A && C !== -2 ? C : P;
-    sub[i + W2 + 1] = B === D && B !== A && D !== C && D !== -2 ? D : P;
-    if (P === -2) { sub[i] = sub[i + 1] = sub[i + W2] = sub[i + W2 + 1] = -2; }
-  }
-
-  /** Cor de um subpixel: miolo translúcido, borda (2 subpixels) escura. */
-  private color(i: number): void {
-    const W2 = this.game.grid.w * 2, H2 = this.game.grid.h * 2;
-    const v = this.sub[i];
+  /** Cor de uma célula: miolo translúcido, borda (vizinho de outro dono) escura. */
+  private color(c: number): void {
+    const { grid, state } = this.game;
     const d = this.img.data;
-    const k = i * 4;
+    const k = c * 4;
+    const v = grid.kind[c] === LAND ? state.own[c] : -2;
     if (v < 0) { d[k + 3] = 0; return; }
-    const x = i % W2, y = (i - x) / W2;
-    const sub = this.sub;
-    const diff = (j: number) => { const u = sub[j]; return u !== v && u !== -2; };
-    const edge =
-      (x > 0 && diff(i - 1)) || (x < W2 - 1 && diff(i + 1)) || (y > 0 && diff(i - W2)) || (y < H2 - 1 && diff(i + W2)) ||
-      (x > 1 && diff(i - 2)) || (x < W2 - 2 && diff(i + 2)) || (y > 1 && diff(i - 2 * W2)) || (y < H2 - 2 && diff(i + 2 * W2));
+    const w = grid.w, kind = grid.kind, own = state.own;
+    const x = c % w;
+    const diff = (j: number) => kind[j] === LAND && own[j] !== v;
+    const edge = (x > 0 && diff(c - 1)) || (x < w - 1 && diff(c + 1)) || (c >= w && diff(c - w)) || (c + w < own.length && diff(c + w));
     const col = this.colors[v] ?? { inner: [128, 128, 128], edge: [60, 60, 60] };
     const rgb = edge ? col.edge : col.inner;
     d[k] = rgb[0];
@@ -129,55 +108,63 @@ export class PaintLayer implements MapLayer {
 
   private repaintAll(): void {
     const own = this.game.state.own;
-    for (let c = 0; c < own.length; c++) this.expand(c);
-    for (let i = 0; i < this.sub.length; i++) this.color(i);
+    for (let c = 0; c < own.length; c++) this.color(c);
     this.seen.set(own);
     this.ctx.putImageData(this.img, 0, 0);
     this.version++;
+    this.pendingAll = true;
     this.labelsAt = 0;
   }
 
   /** Confere o que mudou desde a última olhada e repinta só esse trecho. */
   private sync(): void {
-    const { grid, state: s } = this.game;
+    const { grid, state: s, rt } = this.game;
     if (this.colors.length !== s.players.length) this.refreshColors();
-    const own = s.own, seen = this.seen, w = grid.w, h = grid.h, n = own.length;
-    const changed: number[] = [];
-    for (let c = 0; c < n; c++) {
-      if (own[c] === seen[c]) continue;
+    const own = s.own, seen = this.seen, w = grid.w, h = grid.h;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    const touch = (c: number) => {
       seen[c] = own[c];
-      changed.push(c);
-    }
-    if (!changed.length) return;
-    let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
-    for (const c of changed) {
-      this.expand(c);
       const x = c % w, y = (c - x) / w;
-      if (x > 0) this.expand(c - 1);
-      if (x < w - 1) this.expand(c + 1);
-      if (y > 0) this.expand(c - w);
-      if (y < h - 1) this.expand(c + w);
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      this.color(c);
+      if (x > 0) this.color(c - 1);
+      if (x < w - 1) this.color(c + 1);
+      if (y > 0) this.color(c - w);
+      if (y < h - 1) this.color(c + w);
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    };
+    if (rt.changedOverflow) {
+      // a lista do motor estourou (ou é a primeira leitura): grade inteira
+      for (let c = 0; c < own.length; c++) if (own[c] !== seen[c]) touch(c);
+      rt.changedOverflow = false;
+    } else {
+      for (const c of rt.changed) if (own[c] !== seen[c]) touch(c);
     }
-    const W2 = w * 2, H2 = h * 2;
-    for (const c of changed) {
-      const x = c % w, y = (c - x) / w;
-      const sx0 = Math.max(0, 2 * x - 4), sx1 = Math.min(W2 - 1, 2 * x + 5);
-      const sy0 = Math.max(0, 2 * y - 4), sy1 = Math.min(H2 - 1, 2 * y + 5);
-      for (let sy = sy0; sy <= sy1; sy++) for (let sx = sx0; sx <= sx1; sx++) this.color(sy * W2 + sx);
-    }
-    const rx = Math.max(0, 2 * x0 - 4), ry = Math.max(0, 2 * y0 - 4);
-    this.ctx.putImageData(this.img, 0, 0, rx, ry, Math.min(W2, 2 * x1 + 6) - rx, Math.min(H2, 2 * y1 + 6) - ry);
+    rt.changed.length = 0;
+    if (x1 < 0) return;
+    x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(w - 1, x1 + 1); y1 = Math.min(h - 1, y1 + 1);
+    this.ctx.putImageData(this.img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    const p = this.pending;
+    this.pending = p ? [Math.min(p[0], x0), Math.min(p[1], y0), Math.max(p[2], x1), Math.max(p[3], y1)] : [x0, y0, x1, y1];
     this.version++;
   }
 
-  source(): { canvas: HTMLCanvasElement; version: number; cell: number } {
+  source(): PaintSource {
     const now = performance.now();
-    if (now - this.lastCheck > 60) {
+    if (now - this.lastCheck > PERF.paintMs) {
       this.lastCheck = now;
       this.sync();
     }
-    return { canvas: this.canvas, version: this.version, cell: this.game.grid.cell / 2 };
+    const dirty = this.pendingAll ? null : this.pending;
+    return { canvas: this.canvas, version: this.version, cell: this.game.grid.cell, dirty };
+  }
+
+  /** O mapa já levou o trecho mudado para a imagem dele. */
+  taken(): void {
+    this.pending = null;
+    this.pendingAll = false;
   }
 
   animating(): boolean {
@@ -193,21 +180,24 @@ export class PaintLayer implements MapLayer {
    */
   private computeLabels(): void {
     const { grid, state: s } = this.game;
-    const { w, h } = grid;
-    const own = s.own, d = this.dist;
+    // metade da resolução: dono do canto de cada bloco 2×2
+    const w = Math.ceil(grid.w / 2), h = Math.ceil(grid.h / 2);
+    const own = this.coarse, d = this.dist, src = s.own, gw = grid.w;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) own[y * w + x] = src[y * 2 * gw + x * 2];
     const D = 1.4142;
     for (let c = 0; c < own.length; c++) d[c] = own[c] >= 0 ? 1e9 : 0;
-    const at = (c: number, o: number) => (own[c] === o ? d[c] : 0);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const c = y * w + x;
         const o = own[c];
         if (o < 0) continue;
         let v = d[c];
-        v = Math.min(v, (x > 0 ? at(c - 1, o) : 0) + 1);
-        v = Math.min(v, (y > 0 ? at(c - w, o) : 0) + 1);
-        v = Math.min(v, (x > 0 && y > 0 ? at(c - w - 1, o) : 0) + D);
-        v = Math.min(v, (x < w - 1 && y > 0 ? at(c - w + 1, o) : 0) + D);
+        if (x > 0) { const a = own[c - 1] === o ? d[c - 1] : 0; if (a + 1 < v) v = a + 1; } else v = 1;
+        if (y > 0) {
+          const a = own[c - w] === o ? d[c - w] : 0; if (a + 1 < v) v = a + 1;
+          if (x > 0) { const b = own[c - w - 1] === o ? d[c - w - 1] : 0; if (b + D < v) v = b + D; }
+          if (x < w - 1) { const b = own[c - w + 1] === o ? d[c - w + 1] : 0; if (b + D < v) v = b + D; }
+        } else v = 1;
         d[c] = v;
       }
     }
@@ -218,16 +208,22 @@ export class PaintLayer implements MapLayer {
         const o = own[c];
         if (o < 0) continue;
         let v = d[c];
-        v = Math.min(v, (x < w - 1 ? at(c + 1, o) : 0) + 1);
-        v = Math.min(v, (y < h - 1 ? at(c + w, o) : 0) + 1);
-        v = Math.min(v, (x < w - 1 && y < h - 1 ? at(c + w + 1, o) : 0) + D);
-        v = Math.min(v, (x > 0 && y < h - 1 ? at(c + w - 1, o) : 0) + D);
+        if (x < w - 1) { const a = own[c + 1] === o ? d[c + 1] : 0; if (a + 1 < v) v = a + 1; } else v = 1;
+        if (y < h - 1) {
+          const a = own[c + w] === o ? d[c + w] : 0; if (a + 1 < v) v = a + 1;
+          if (x < w - 1) { const b = own[c + w + 1] === o ? d[c + w + 1] : 0; if (b + D < v) v = b + D; }
+          if (x > 0) { const b = own[c + w - 1] === o ? d[c + w - 1] : 0; if (b + D < v) v = b + D; }
+        } else v = 1;
         d[c] = v;
         const b = best.get(o);
         if (!b || v > b.r) best.set(o, { c, r: v });
       }
     }
-    this.labels = [...best].map(([p, b]) => ({ p, c: b.c, r: b.r }));
+    // de volta para a grade inteira: célula e raio em células
+    this.labels = [...best].map(([p, b]) => {
+      const x = b.c % w, y = (b.c - x) / w;
+      return { p, c: Math.min(grid.h - 1, y * 2) * gw + Math.min(gw - 1, x * 2), r: b.r * 2 };
+    });
   }
 
   // ------------------------------------------------------------ desenho
@@ -337,7 +333,7 @@ export class PaintLayer implements MapLayer {
     const { grid, state: s } = this.game;
     const v = this.view;
     const cellPx = grid.cell * v.scale;
-    if (now - this.labelsAt > 450) {
+    if (now - this.labelsAt > PERF.labelsMs) {
       this.labelsAt = now;
       this.computeLabels();
     }
@@ -347,11 +343,11 @@ export class PaintLayer implements MapLayer {
     const [vx0, vy0, vx1, vy1] = v.viewBox();
 
     // obras
-    const tk = Math.max(1.3, Math.min(2.8, cellPx * 0.32));
+    const tk = Math.max(1.3, Math.min(2.8, cellPx * 0.64));
     for (const b of s.buildings) {
       const [x, y] = cellCenter(grid, b.cell);
       if (x < vx0 || x > vx1 || y < vy0 || y > vy1) continue;
-      if (cellPx < 1.6 && b.p !== this.me) continue;
+      if (cellPx < 0.8 && b.p !== this.me) continue;
       const [sx, sy] = v.toScreen(x, y);
       const col = fill(s, b.p);
       drawGlyph(g, GLYPH[b.kind], sx, sy, tk, '#FBF3E2', col.fill, 'rgba(20,14,10,0.82)');
@@ -401,7 +397,7 @@ export class PaintLayer implements MapLayer {
     g.font = '700 12px "Alegreya Sans", sans-serif';
     for (const a of s.attacks) {
       if (!a.ax) continue;
-      if (a.p !== this.me && a.target !== this.me && cellPx < 2.5) continue;
+      if (a.p !== this.me && a.target !== this.me && cellPx < 1.25) continue;
       const [sx, sy] = v.toScreen(a.ax, a.ay);
       if (sx < -40 || sy < -40 || sx > v.canvas.clientWidth + 40 || sy > v.canvas.clientHeight + 40) continue;
       const txt = `${a.target === this.me ? '⚔ ' : ''}${fmtN(a.troops)}`;

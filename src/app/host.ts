@@ -1,6 +1,7 @@
 // Executa o motor localmente com passo fixo, velocidade e pausa. A interface
 // só envia comandos por aqui; um servidor autoritativo poderia ocupar o mesmo
 // lugar no multijogador (mesmos comandos, mesmo estado serializável).
+import { PERF } from './perf';
 import { RULES } from '../game/config/rules';
 import { applyCommand, type Command } from '../game/engine/commands';
 import type { Game, Result } from '../game/engine/core';
@@ -67,7 +68,7 @@ export class LocalHost implements GameHost {
       const dt = Math.min(0.25, (now - this.last) / 1000);
       this.last = now;
       this.advance(dt);
-      if (now - this.lastEmit > 100) {
+      if (now - this.lastEmit > PERF.uiMs) {
         this.lastEmit = now;
         this.emit();
       }

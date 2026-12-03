@@ -69,7 +69,7 @@ function ringArea(r: number[]): number {
 
 /** Quantas células de terra a grade deve ter (o mapa-múndi ganha mais). */
 export function targetCells(map: GameMap): number {
-  return map.playable.length > 200 ? 90_000 : 60_000;
+  return map.playable.length > 200 ? 300_000 : 240_000;
 }
 
 const cache = new Map<string, PaintGrid>();

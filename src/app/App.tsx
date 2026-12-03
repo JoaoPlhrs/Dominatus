@@ -1,22 +1,46 @@
 // Navegação entre o menu e a partida.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { configureAudio } from '../audio/sfx';
 import { FACTION_NAMES } from '../game/config/factions';
 import { createGame } from '../game/engine/create';
 import type { MatchSettings } from '../game/state/types';
-import { GameScreen } from '../ui/GameScreen';
 import { Menu, type OnlineAction } from '../ui/Menu';
-import { OnlineRoom } from '../ui/OnlineRoom';
-import { OnlineSession, defaultConfig } from '../net/session';
+import type { OnlineSession } from '../net/session';
 import { LocalHost, type GameHost } from './host';
-import { isPaintHost, LocalPaintHost, type PaintHost } from './painthost';
-import { createPaint } from '../game/paint/engine';
-import { paintSettingsFrom } from '../game/paint/setup';
-import { PaintScreen } from '../ui/PaintScreen';
+import type { PaintHost } from './painthost';
 import { loadMap } from './maps';
+import { setGraphics } from './perf';
 import { createStore, loadJSON, loadPrefs, saveJSON, savePrefs, useStore, type Prefs } from './store';
 
 const SETUP_KEY = 'dominatus.setup.v1';
+
+// Telas e módulos carregados só quando usados: quem abre o menu não baixa o
+// PaintWar nem o código online, e quem joga o clássico não baixa o PaintWar.
+// Se uma versão nova foi publicada com a página aberta, os arquivos antigos
+// somem: recarrega uma vez para pegar a versão nova.
+function reloadOnce<T>(p: Promise<T>): Promise<T> {
+  return p.catch((e: unknown) => {
+    try {
+      if (!sessionStorage.getItem('dominatus.reloaded')) {
+        sessionStorage.setItem('dominatus.reloaded', '1');
+        location.reload();
+        return new Promise<T>(() => {});
+      }
+    } catch {
+      /* sem armazenamento: só falha */
+    }
+    throw e;
+  });
+}
+const GameScreen = lazy(() => reloadOnce(import('../ui/GameScreen')).then((m) => ({ default: m.GameScreen })));
+const PaintScreen = lazy(() => reloadOnce(import('../ui/PaintScreen')).then((m) => ({ default: m.PaintScreen })));
+const OnlineRoom = lazy(() => reloadOnce(import('../ui/OnlineRoom')).then((m) => ({ default: m.OnlineRoom })));
+
+const isPaintHost = (h: GameHost | PaintHost): h is PaintHost => (h as PaintHost).kind === 'paint';
+
+function Loading() {
+  return <div className="carregando-tela" role="status">Carregando…</div>;
+}
 
 const DEFAULT_SETUP: MatchSettings = {
   mapId: 'europe',
@@ -40,6 +64,10 @@ export function App() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    setGraphics(p.graphics);
+  }, [p.graphics]);
+
+  useEffect(() => {
     savePrefs(p);
     configureAudio(p.sound, p.volume);
   }, [p]);
@@ -49,10 +77,13 @@ export function App() {
     setError('');
     setSetup(s);
     saveJSON(SETUP_KEY, s);
-    loadMap(s.mapId)
-      .then((map) => {
-        const h = s.mode === 'paintwar'
-          ? new LocalPaintHost(createPaint(map, paintSettingsFrom(s)), 0)
+    const paintMods = s.mode === 'paintwar'
+      ? reloadOnce(Promise.all([import('../game/paint/engine'), import('../game/paint/setup'), import('./painthost')]))
+      : null;
+    Promise.all([loadMap(s.mapId), paintMods])
+      .then(([map, pm]) => {
+        const h = pm
+          ? new pm[2].LocalPaintHost(pm[0].createPaint(map, pm[1].paintSettingsFrom(s)), 0)
           : new LocalHost(createGame(map, { ...s, mode: 'classico', seats: undefined }));
         h.start();
         setHost((old) => { old?.stop(); return h; });
@@ -67,7 +98,15 @@ export function App() {
     setSession((old) => { old?.leave(); return null; });
   }, []);
 
-  const online = useCallback((a: OnlineAction, profile: { name: string; style: number }) => {
+  const online = useCallback(async (a: OnlineAction, profile: { name: string; style: number }) => {
+    let mod: typeof import('../net/session');
+    try {
+      mod = await reloadOnce(import('../net/session'));
+    } catch {
+      setError('Não foi possível carregar o modo online. Confira a conexão e tente de novo.');
+      return;
+    }
+    const { OnlineSession, defaultConfig } = mod;
     const sess = new OnlineSession();
     sess.onLaunch = (h) => setHost(h);
     setSession((old) => { old?.leave(); return sess; });
@@ -81,11 +120,11 @@ export function App() {
   }, [setup]);
 
   if (host && isPaintHost(host)) {
-    return <PaintScreen key={host.game.state.settings.seed + host.game.map.id} host={host} prefs={prefs} onNewMatch={host.online ? toMenu : newMatch} onMenu={toMenu} />;
+    return <Suspense fallback={<Loading />}><PaintScreen key={host.game.state.settings.seed + host.game.map.id} host={host} prefs={prefs} onNewMatch={host.online ? toMenu : newMatch} onMenu={toMenu} /></Suspense>;
   }
   if (host) {
-    return <GameScreen key={host.game.state.settings.seed + host.game.map.id} host={host} prefs={prefs} onNewMatch={host.online ? toMenu : newMatch} onMenu={toMenu} />;
+    return <Suspense fallback={<Loading />}><GameScreen key={host.game.state.settings.seed + host.game.map.id} host={host} prefs={prefs} onNewMatch={host.online ? toMenu : newMatch} onMenu={toMenu} /></Suspense>;
   }
-  if (session) return <OnlineRoom session={session} reducedMotion={p.reducedMotion} onLeave={toMenu} />;
+  if (session) return <Suspense fallback={<Loading />}><OnlineRoom session={session} reducedMotion={p.reducedMotion} onLeave={toMenu} /></Suspense>;
   return <Menu initial={setup} reducedMotion={p.reducedMotion} onStart={start} onOnline={online} loading={loading} error={error} />;
 }

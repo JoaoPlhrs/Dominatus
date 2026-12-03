@@ -685,3 +685,15 @@ button.carta { transition: transform 0.12s, border-color 0.12s; }
   .pw .pw-nascer { bottom: 8px; }
   .pw .pw-dica { display: none; }
 }
+
+/* Gráficos leves (PC fraco): sem sombras desfocadas, filtros nem transições.
+   Os relevos duros de 2px continuam, então o visual de placa se mantém. */
+html.leve .topbar { filter: none; }
+html.leve .placa { box-shadow: inset 0 1px 0 rgba(255, 238, 205, 0.07), 0 2px 0 #0d0a08; }
+html.leve .aviso-item.warn { box-shadow: inset 4px 0 0 var(--ouro-claro), 0 2px 0 #0d0a08; }
+html.leve .aviso-item.bad { box-shadow: inset 4px 0 0 var(--rosso), 0 2px 0 #0d0a08; }
+html.leve .aviso-item.good { box-shadow: inset 4px 0 0 var(--verde), 0 2px 0 #0d0a08; }
+html.leve .carta.on { box-shadow: 0 0 0 1px var(--ouro), 0 2px 0 #0d0a08; }
+html.leve *, html.leve *::before, html.leve *::after { transition: none !important; }
+
+.carregando-tela { position: fixed; inset: 0; display: grid; place-items: center; background: #1a1511; color: var(--texto-2); font-size: 15px; }

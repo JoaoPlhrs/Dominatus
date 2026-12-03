@@ -34,6 +34,21 @@ pessoas. O mapa inteiro é um mosaico de pedra.
 - Node.js 20 ou mais novo (testado com Node 22.23.5 e npm 10.9.9).
 - Um navegador atual. Testado em Chromium; Firefox e Safari não foram testados.
 
+### PC fraco
+
+Nos ajustes da partida (Esc), **Gráficos** tem três opções:
+
+- **Automático** (padrão): começa no completo, ou no leve em aparelhos com
+  poucos núcleos e pouca memória, e troca sozinho para o leve se os quadros
+  começarem a demorar ou a página travar várias vezes.
+- **Leve**: canvas sem alta densidade de pixels, animações de ambiente a ~15
+  quadros por segundo, painéis atualizados 4 vezes por segundo, tinta do
+  PaintWar refeita com menos frequência e sem sombras desfocadas.
+- **Completo**: sempre a qualidade máxima.
+
+O mapa também para de pedir quadros quando nada se mexe, e as telas de
+partida, o PaintWar e o código online só são baixados quando usados.
+
 ## Rodar
 
 ```bash
@@ -212,7 +227,7 @@ Os números exatos de cada carta estão em `src/game/config/powers.ts` e em
 ![Partida de PaintWar na Europa: cada facção é uma mancha de tinta](docs/img/paintwar.jpg)
 
 No PaintWar as linhas dos países são só desenho: o mapa vira uma grade fina
-(cerca de 60 mil células de terra; 90 mil no Mundo XL) e cada facção é uma
+(cerca de 240 mil células de terra; 300 mil nos mapas-múndi) e cada facção é uma
 mancha de tinta que avança célula a célula.
 
 1. **Nascer**: clique onde quer começar e ganhe uma mancha pequena. Os bots e

@@ -11,9 +11,11 @@ pedra.
 
 ## Jogar sem instalar
 
-Versão publicada: <https://claude.ai/artifact/1HDewyLApoQfqFyHtvzX1g>. O link
-abre para quem tem acesso a ele; quem é dono da página pode compartilhá-la
-pelo menu de compartilhamento do claude.ai.
+- GitHub Pages: <https://joaoplhrs.github.io/Dominatus/> (depois de ativar o
+  Pages, veja [Publicar](#publicar)).
+- Artifact do claude.ai: <https://claude.ai/artifact/1HDewyLApoQfqFyHtvzX1g>.
+  O link abre para quem tem acesso a ele; quem é dono da página pode
+  compartilhá-la pelo menu de compartilhamento do claude.ai.
 
 ## Requisitos
 
@@ -55,6 +57,40 @@ arquivos estáticos, inclusive numa subpasta. Para ver o build:
 
 ```bash
 npm run preview
+```
+
+## Publicar
+
+O jogo é um site estático: `npm run build` gera `dist/` e é só isso que vai
+para o ar. Todos os caminhos são relativos, então funciona na raiz de um
+domínio ou numa subpasta.
+
+### GitHub Pages
+
+O fluxo `.github/workflows/pages.yml` roda os testes, gera o build e publica
+a cada push no ramo principal. Falta só um ajuste, feito uma vez no GitHub:
+
+1. Abra o repositório → **Settings** → **Pages**.
+2. Em **Build and deployment** → **Source**, escolha **GitHub Actions**.
+3. Em **Actions**, abra o fluxo "Publicar no GitHub Pages" e use **Run
+   workflow** (ou faça um push).
+
+O endereço fica `https://<usuário>.github.io/Dominatus/`.
+
+### Vercel
+
+O `vercel.json` já diz tudo o que a Vercel precisa (Vite, `npm run build`,
+pasta `dist`, cache longo para os arquivos com hash em `assets/`).
+
+1. Em <https://vercel.com/new>, importe o repositório do GitHub.
+2. Confira que o preset é **Vite** e clique em **Deploy**. Não há variáveis de
+   ambiente.
+
+Cada push gera uma nova versão; pushes em outros ramos geram prévias. Também
+dá para publicar pela linha de comando:
+
+```bash
+npx vercel --prod
 ```
 
 ## Outras ferramentas

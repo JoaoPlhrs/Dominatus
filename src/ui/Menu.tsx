@@ -61,7 +61,8 @@ export function Menu({ initial, reducedMotion, onStart, loading, error }: Props)
       const preset = presetForMap(map.playable.length);
       const game = createGame(map, { ...st, humanName: '', bots: preset.bots + 1, seed: 7, difficulty: 'normal', timeLimitMin: 0, dominationShare: 0.9 });
       const host = new LocalHost(game);
-      host.speed = 2;
+      // ritmo normal: a demonstração é só fundo, não precisa correr
+      host.speed = 1;
       host.start();
       demo.current = host;
       view.current.timeFn = () => host.renderTime();

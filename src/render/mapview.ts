@@ -32,6 +32,10 @@ export interface ViewCallbacks {
 const NEUTRAL = '#D6CCB6';
 const NEUTRAL_INK = '#7A6E59';
 const INERT = '#8D8574';
+/** margem das camadas em cache além da tela, em fração da largura/altura por lado */
+const CACHE_PAD = 0.15;
+/** orçamento de pixels do canvas principal (≈ 2560 × 1440) */
+const MAX_PIXELS = 3_700_000;
 const GOLD = '#E2B64A';
 const INK = '#16110D';
 
@@ -87,13 +91,19 @@ export class MapView {
   private seaCache: HTMLCanvasElement;
   /** terra (cores, padrões, película e contornos), refeita só quando a vista ou a posse muda */
   private landCache: HTMLCanvasElement;
-  private landKey = '';
-  private seaKey = '';
+  /** vista (centro e escala) em que as camadas em cache foram desenhadas; elas
+   *  cobrem uma margem além da tela, então mover a câmera só desloca a imagem */
+  private cacheView: { cx: number; cy: number; sc: number; low: boolean } | null = null;
+  /** trecho da terra (em unidades do mapa) a redesenhar por troca de dono; 'all' = tudo */
+  private landDirty: [number, number, number, number] | 'all' | null = 'all';
   private markerGeom = new Map<string, MarkerGeom>();
   private textW = new Map<string, number>();
 
   private raf = 0;
+  /** algo mudou de verdade (câmera, interface, posse): redesenha já */
   private dirty = true;
+  /** só animação de ambiente (rotas, pulso, marcadores): ~30 quadros/s bastam */
+  private anim = false;
   private pointers = new Map<number, { x: number; y: number }>();
   private dragStart: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
   private pinch: { d: number; scale: number; mx: number; my: number } | null = null;
@@ -144,7 +154,8 @@ export class MapView {
     this.ownerSig = -1;
     this.flips = [];
     this.markerGeom.clear();
-    this.seaKey = '';
+    this.cacheView = null;
+    this.landDirty = 'all';
     if (!game) return;
     const map = game.map;
     this.paths = map.territories.map((t) => {
@@ -192,17 +203,21 @@ export class MapView {
 
   private resize(): void {
     const r = this.canvas.getBoundingClientRect();
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
     this.w = Math.max(1, r.width);
     this.h = Math.max(1, r.height);
+    // densidade de pixels limitada por um orçamento total: em telas grandes
+    // com dpr 2 o canvas teria 8 milhões de pixels para redesenhar
+    this.dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (this.w * this.h))));
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
-    this.seaCache.width = this.canvas.width;
-    this.seaCache.height = this.canvas.height;
-    this.landCache.width = this.canvas.width;
-    this.landCache.height = this.canvas.height;
-    this.landKey = '';
-    this.seaKey = '';
+    const cw = Math.round(this.w * (1 + 2 * CACHE_PAD) * this.dpr);
+    const ch = Math.round(this.h * (1 + 2 * CACHE_PAD) * this.dpr);
+    this.seaCache.width = cw;
+    this.seaCache.height = ch;
+    this.landCache.width = cw;
+    this.landCache.height = ch;
+    this.cacheView = null;
+    this.landDirty = 'all';
     if (this.game) this.updateLimits();
     this.dirty = true;
   }
@@ -477,6 +492,15 @@ export class MapView {
     if (sig === this.ownerSig && this.owners.length === terr.length) return;
     const first = this.ownerSig === -1 || this.owners.length !== terr.length;
     const now = performance.now();
+    if (first) this.landDirty = 'all';
+    else if (this.landDirty !== 'all') {
+      for (const t of game.map.playable) {
+        if (this.owners[t] === terr[t].owner) continue;
+        const [x0, y0, x1, y1] = game.map.territories[t].bbox;
+        const r: [number, number, number, number] | null = this.landDirty;
+        this.landDirty = r ? [Math.min(r[0], x0), Math.min(r[1], y0), Math.max(r[2], x1), Math.max(r[3], y1)] : [x0, y0, x1, y1];
+      }
+    }
     if (!first && !this.ui.reducedMotion) {
       for (const t of game.map.playable) {
         const before = this.owners[t], after = terr[t].owner;
@@ -514,10 +538,10 @@ export class MapView {
     this.dirty = true;
   }
 
-  private tessUnits(): number {
+  private tessUnits(sc = this.scale): number {
     // tamanho da tessela em unidades do mapa, em degraus de potência de 2,
     // para a textura acompanhar o mapa dentro de cada nível de zoom
-    const target = 9 / this.scale;
+    const target = 9 / sc;
     return Math.pow(2, Math.round(Math.log2(target)));
   }
 
@@ -538,7 +562,7 @@ export class MapView {
       const t = now / 1000;
       this.cx = m.width * (0.5 + 0.2 * Math.sin(t * 0.021)) - this.driftShift / this.scale;
       this.cy = m.height * (0.5 + 0.16 * Math.sin(t * 0.017 + 1));
-      this.dirty = true;
+      this.anim = true;
     }
     if (!this.game) {
       const g = this.g;
@@ -550,8 +574,14 @@ export class MapView {
     this.syncOwners();
     const t = this.timeFn();
     if (!this.dirty && !this.flips.length) {
-      // só o relógio do jogo andou (marcadores em trânsito): ~30 quadros/s bastam
-      if (t === this.lastT || now - this.lastDraw < 32) return;
+      const since = now - this.lastDraw;
+      if (this.anim) {
+        // animação de ambiente: ~30 quadros por segundo
+        if (since < 32) return;
+      } else {
+        // só o relógio do jogo andou (números e barras): ~10 por segundo
+        if (t === this.lastT || since < 95) return;
+      }
     }
     this.lastT = t;
     this.lastDraw = now;
@@ -573,22 +603,36 @@ export class MapView {
     const T = this.tessUnits();
     const interacting = now - this.lastMove < 160;
     const tNow = this.timeFn();
+    this.anim = false;
 
-    // 1) mar, fileiras ao longo da costa e moldura (camada em cache)
-    const key = `${this.cx.toFixed(2)}|${this.cy.toFixed(2)}|${sc.toFixed(6)}|${this.w}|${this.h}|${interacting ? 0 : 1}`;
-    if (key !== this.seaKey) {
-      this.seaKey = key;
+    // 1) mar, fileiras ao longo da costa e moldura, e 2–6) a terra por cima:
+    // duas camadas em cache, maiores que a tela. Arrastar e dar zoom só
+    // reposicionam a imagem; ela é refeita quando a borda aparece, quando o
+    // zoom passa de um limite ou quando a câmera para em outra escala.
+    if (this.cacheStale(interacting)) {
+      this.cacheView = { cx: this.cx, cy: this.cy, sc, low: interacting };
       this.drawSeaLayer(interacting);
+      this.landDirty = 'all';
     }
-    // 2–6) mar + terra numa só camada em cache: refeita quando a vista
-    // muda, quando algum território troca de dono ou durante a animação
-    const landKey = `${key}|${this.ownerSig}`;
-    if (landKey !== this.landKey) {
-      this.landKey = landKey;
-      this.drawLandLayer(T);
+    if (this.landDirty) {
+      this.drawLandLayer(this.landDirty === 'all' ? null : this.landDirty);
+      this.landDirty = null;
     }
+    const cv = this.cacheView!;
+    const k = sc / cv.sc;
+    const cw = this.landCache.width, ch = this.landCache.height;
+    let dx = (this.w / 2 + (cv.cx - this.cx) * sc) * dpr - (cw / 2) * k;
+    let dy = (this.h / 2 + (cv.cy - this.cy) * sc) * dpr - (ch / 2) * k;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.drawImage(this.landCache, 0, 0);
+    if (k === 1) {
+      // sem reamostrar: a imagem cai inteira em pixels do aparelho
+      dx = Math.round(dx);
+      dy = Math.round(dy);
+      g.drawImage(this.landCache, dx, dy);
+    } else {
+      g.imageSmoothingQuality = 'low';
+      g.drawImage(this.landCache, dx, dy, cw * k, ch * k);
+    }
 
     // transformação do mapa
     const ox = (this.w / 2 - this.cx * sc) * dpr;
@@ -612,18 +656,46 @@ export class MapView {
     this.dirty = false;
   }
 
-  private drawLandLayer(T: number): void {
+  /** As camadas em cache precisam ser refeitas para a vista atual? */
+  private cacheStale(interacting: boolean): boolean {
+    const cv = this.cacheView;
+    if (!cv) return true;
+    const k = this.scale / cv.sc;
+    if (k !== 1 && !interacting) return true; // parou noutra escala: refaz nítido
+    if (cv.low && !interacting) return true; // feito às pressas durante um gesto
+    if (k < 0.5 || k > 2) return true;
+    // a tela ainda cabe dentro da imagem?
+    const hw = (this.w * (1 + 2 * CACHE_PAD)) / 2 / cv.sc, hh = (this.h * (1 + 2 * CACHE_PAD)) / 2 / cv.sc;
+    const vw = this.w / 2 / this.scale, vh = this.h / 2 / this.scale;
+    return Math.abs(this.cx - cv.cx) + vw > hw || Math.abs(this.cy - cv.cy) + vh > hh;
+  }
+
+  /** Transformação de unidades do mapa para pixels das camadas em cache. */
+  private cacheTransform(g: CanvasRenderingContext2D): void {
+    const cv = this.cacheView!;
+    const f = cv.sc * this.dpr;
+    g.setTransform(f, 0, 0, f, this.seaCache.width / 2 - cv.cx * f, this.seaCache.height / 2 - cv.cy * f);
+  }
+
+  private drawLandLayer(rect: [number, number, number, number] | null): void {
     const game = this.game!;
     const s = game.state;
     const g = this.landCache.getContext('2d')!;
-    const dpr = this.dpr;
-    const sc = this.scale;
+    const sc = this.cacheView!.sc;
+    const T = this.tessUnits(sc);
+    const px = 1 / sc;
+    g.save();
+    if (rect) {
+      // só o trecho que mudou de dono (com folga para os contornos)
+      this.cacheTransform(g);
+      const m = 4 * px;
+      g.beginPath();
+      g.rect(rect[0] - m, rect[1] - m, rect[2] - rect[0] + 2 * m, rect[3] - rect[1] + 2 * m);
+      g.clip();
+    }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.drawImage(this.seaCache, 0, 0);
-    const ox = (this.w / 2 - this.cx * sc) * dpr;
-    const oy = (this.h / 2 - this.cy * sc) * dpr;
-    g.setTransform(sc * dpr, 0, 0, sc * dpr, ox, oy);
-    const px = 1 / sc;
+    this.cacheTransform(g);
     // 2) preenchimento por dono
     for (const [owner, path] of this.groupPaths) {
       g.fillStyle = owner === -2 ? INERT : owner < 0 ? NEUTRAL : this.colorOf(owner, true);
@@ -659,6 +731,7 @@ export class MapView {
       g.lineCap = 'round';
       g.stroke(this.frontier);
     }
+    g.restore();
   }
 
   private drawSeaLayer(lowQuality: boolean): void {
@@ -666,15 +739,12 @@ export class MapView {
     const map = game.map;
     const c = this.seaCache;
     const g = c.getContext('2d')!;
-    const dpr = this.dpr;
-    const sc = this.scale;
-    const T = this.tessUnits();
+    const sc = this.cacheView!.sc;
+    const T = this.tessUnits(sc);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = '#231D18';
     g.fillRect(0, 0, c.width, c.height);
-    const ox = (this.w / 2 - this.cx * sc) * dpr;
-    const oy = (this.h / 2 - this.cy * sc) * dpr;
-    g.setTransform(sc * dpr, 0, 0, sc * dpr, ox, oy);
+    this.cacheTransform(g);
     const px = 1 / sc;
     const W = map.width, H = map.height;
     // painel do mosaico: o mar ocupa o contorno da projeção
@@ -816,7 +886,7 @@ export class MapView {
       g.setLineDash([]);
       void owner;
     }
-    if (game.state.tradeRoutes.length && !this.ui.reducedMotion) this.dirty = true;
+    if (game.state.tradeRoutes.length && !this.ui.reducedMotion) this.anim = true;
   }
 
   private outline(t: number, color: string, width: number, px: number, dark = true): void {
@@ -855,7 +925,7 @@ export class MapView {
       g.globalAlpha = pulse;
       this.outline(ui.selected, GOLD, 3, px);
       g.globalAlpha = 1;
-      this.dirty = true;
+      this.anim = true;
     }
     if (ui.mode === 'dispute' && ui.disputeTarget >= 0) {
       const t = ui.disputeTarget;
@@ -885,7 +955,7 @@ export class MapView {
         const to = game.map.territories[t];
         this.arrow(from.lx, from.ly, sec.mx, sec.my, to.lx, to.ly, FACTION_STYLES[game.state.players[this.human].style].fill, px, [6 * px, 4 * px]);
       }
-      this.dirty = true;
+      this.anim = true;
     }
   }
 
@@ -997,7 +1067,7 @@ export class MapView {
         g.restore();
       }
     }
-    if (any) this.dirty = true;
+    if (any) this.anim = true;
   }
 
   private measure(text: string, font: string): number {
@@ -1086,7 +1156,7 @@ export class MapView {
               g.strokeStyle = '#F2CF6B';
               g.lineWidth = 2;
               g.stroke();
-              this.dirty = true;
+              this.anim = true;
             }
             for (let lv = 0; lv < slot.level; lv++) {
               g.fillStyle = '#F2CF6B';
@@ -1124,7 +1194,7 @@ export class MapView {
         const tNow = this.timeFn();
         lit = Math.floor(Math.min(1, Math.max(0, 1 - (d.prepEndS - tNow) / Math.max(0.1, d.prepEndS - d.startS))) * N);
         colorB = '#5A5148';
-        this.dirty = true;
+        this.anim = true;
       }
       for (let i = 0; i < N; i++) {
         g.fillStyle = i < lit ? att : colorB;

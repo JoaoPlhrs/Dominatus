@@ -118,17 +118,38 @@ com o motivo, e a crônica da partida mostra esse registro.
 - Cada território vira um `Path2D` em unidades do mapa, criado uma vez. A
   câmera é só uma transformação (escala e translação), então mover e dar zoom
   não recria geometria.
-- Duas camadas em cache, refeitas só quando necessário: mar (com a moldura de
-  tesselas) e terra (cores, padrões e contornos). A cada quadro: copia o
-  cache e desenha por cima animações de troca de dono, rotas, destaques,
-  disputas, transferências e rótulos.
-- Com o mapa parado e sem animações, redesenha no máximo a ~30 quadros por
-  segundo; quando nada muda, não redesenha.
+- Duas camadas em cache: mar (com a moldura de tesselas) e terra (cores,
+  padrões e contornos). Elas são 15% maiores que a tela em cada lado e
+  guardam a câmera em que foram desenhadas. Arrastar o mapa só desloca a
+  imagem; durante o zoom ela é esticada e, quando a câmera para, é refeita
+  nítida. Só é refeita no meio de um gesto quando a borda ficaria à mostra ou
+  o zoom passa de 2× para qualquer lado.
+- Troca de dono não refaz a camada inteira: só o retângulo dos territórios
+  que mudaram é redesenhado (com recorte), por cima do mar em cache.
+- A cada quadro: copia a camada e desenha por cima animações de troca de
+  dono, rotas, destaques, disputas, transferências e rótulos.
+- Ritmo de redesenho: imediato quando a câmera, a interface ou a posse muda;
+  ~30 quadros por segundo para animações de ambiente (rotas, pulso da
+  seleção, marcadores em trânsito, deriva do menu); ~10 por segundo quando só
+  os números do jogo mudam; nada quando nada muda.
+- A densidade de pixels do canvas é limitada a 2 e a um orçamento de cerca de
+  3,7 milhões de pixels (≈ 2560 × 1440). Em telas grandes com densidade 2 o
+  canvas teria mais de 8 milhões de pixels para pintar a cada quadro.
 - Clique e foco: uma grade uniforme de 48×48 células guarda quais caixas
   delimitadoras tocam cada célula; o teste final usa `isPointInPath`.
-- Medido em Chromium sem GPU (renderização por software), no mapa-múndi
-  inteiro na tela: cerca de 10 ms por quadro depois das camadas em cache
-  (antes eram cerca de 30 ms).
+- Medido em Chromium sem GPU (renderização por software), 1440 × 900,
+  mapa-múndi, uso de CPU da aba e quadros por segundo:
+
+  | Situação | Antes | Depois |
+  | --- | --- | --- |
+  | Menu (partida de demonstração com deriva) | 100%, 3 q/s | 9%, 60 q/s |
+  | Partida a 3×, mapa parado | 31%, 59 q/s | 23%, 60 q/s |
+  | Partida a 3×, arrastando o mapa | 100%, 3 q/s | 19%, 60 q/s |
+  | Partida pausada | — | 13%, 60 q/s |
+
+  O zoom contínuo pela roda ainda custa (cerca de 60%, 49 q/s), porque a
+  camada é refeita a cada 2× de zoom. A partida de demonstração do menu roda
+  a 1× (antes 2×).
 
 ## Configuração em arquivos de dados
 

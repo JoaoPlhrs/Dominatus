@@ -4,7 +4,7 @@ import type { LocalHost } from '../app/host';
 import { createStore, useStore, type Prefs, type Store } from '../app/store';
 import { play } from '../audio/sfx';
 import { FACTION_STYLES } from '../game/config/factions';
-import type { Command } from '../game/engine/commands';
+import { applyCommand, type Command } from '../game/engine/commands';
 import { previewTrade } from '../game/systems/trade';
 import { MapView } from '../render/mapview';
 import { Ctx, initialUI, type GameCtx, type Toast, type UIState } from './ctx';
@@ -14,6 +14,7 @@ import { SidePanel } from './SidePanel';
 import { TerritoryPanel } from './TerritoryPanel';
 import { TopBar } from './TopBar';
 import { Chronicle, HoverCard, Minimap, Toasts } from './Widgets';
+import { n1 } from './format';
 
 interface Props {
   host: LocalHost;
@@ -72,7 +73,7 @@ export function GameScreen({ host, prefs, onNewMatch, onMenu }: Props) {
     v.setGame(game, game.state.human);
     view.current = v;
     // gancho só no modo de desenvolvimento, para testes de navegador
-    if (import.meta.env.DEV) Object.assign(window, { __dom: { host, view: v, ui, game } });
+    if (import.meta.env.DEV) Object.assign(window, { __dom: { host, view: v, ui, game, cmd: (who: number, c: Command) => applyCommand(game, who, c) } });
     const pl = game.state.human >= 0 ? game.state.players[game.state.human] : null;
     if (pl && pl.capital >= 0) v.focus(pl.capital, false);
     return () => { v.destroy(); view.current = null; };
@@ -134,6 +135,8 @@ export function GameScreen({ host, prefs, onNewMatch, onMenu }: Props) {
             // propostas recebidas ficam no painel da direita; expirações só na crônica
             if (/expirou/.test(e.text)) break;
             if (e.players[1] === me && /propôs|pede|pediu/.test(e.text)) { play('diplo'); break; }
+            // a própria interface já confirma o envio das suas propostas
+            if (e.players[0] === me && /propôs/.test(e.text)) break;
             ctx.toast(e.text, 'info');
             play('diplo');
             break;
@@ -274,7 +277,7 @@ function onMapClick(ctx: GameCtx, t: number, sectorId: string | null): void {
     const pv = previewTrade(game, s.human, u.tradeFrom, t);
     if (!pv.ok) { ctx.toast(pv.reason, 'bad'); play('error'); return; }
     const r = ctx.act({ type: 'trade_create', a: u.tradeFrom, b: t });
-    if (r.ok) { ctx.toast(`Rota aberta: +${pv.value.toFixed(1)}/s.`, 'good'); ui.set({ mode: 'normal', tradeFrom: -1 }); }
+    if (r.ok) { ctx.toast(`Rota aberta: +${n1(pv.value)}/s.`, 'good'); ui.set({ mode: 'normal', tradeFrom: -1 }); }
     return;
   }
   ui.set({ selected: t >= 0 && game.map.territories[t].playable ? t : -1 });

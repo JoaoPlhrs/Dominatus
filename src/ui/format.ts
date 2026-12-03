@@ -2,9 +2,11 @@
 
 const int = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 const one = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const two = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const n0 = (x: number) => int.format(Math.round(x));
 export const n1 = (x: number) => one.format(x);
+export const n2 = (x: number) => two.format(x);
 export const signed = (x: number, d = 1) => `${x >= 0 ? '+' : '−'}${d ? one.format(Math.abs(x)) : int.format(Math.abs(Math.round(x)))}`;
 export const pct = (x: number) => `${int.format(Math.round(x * 100))}%`;
 

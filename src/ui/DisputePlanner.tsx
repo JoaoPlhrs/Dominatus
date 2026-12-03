@@ -6,7 +6,7 @@ import { TERRAIN } from '../game/config/terrain';
 import { otherSide, sectorName } from '../game/map/graph';
 import { frontSectors, previewDispute, sectorUsable } from '../game/systems/disputes';
 import { useGame, useTick } from './ctx';
-import { n0, roman, secs } from './format';
+import { n0, n2, roman, secs } from './format';
 import { Glyph } from './Glyph';
 
 const RISK_TEXT = {
@@ -86,11 +86,11 @@ export function DisputePlanner() {
         <div className="risco">
           <Glyph id={pv.risk === 'baixo' ? 'estabilidade' : 'aviso'} size={18} />
           <strong>{RISK_TEXT[pv.risk]}</strong>
-          <span className="sub">razão {pv.ratio >= 99 ? '—' : pv.ratio.toFixed(2)} {pv.estimated ? '(resistência estimada: sem visão)' : ''}</span>
+          <span className="sub">razão {pv.ratio >= 99 ? '—' : n2(pv.ratio)} {pv.estimated ? '(resistência estimada: sem visão)' : ''}</span>
         </div>
         <dl className="dados">
-          <div><dt>Força</dt><dd>{n0(pv.attack)} <small>= {n0(c)} × {pv.attackMult.toFixed(2)}</small></dd></div>
-          <div><dt>Resistência {pv.estimated ? 'estimada' : ''}</dt><dd>{n0(pv.defense)} <small>× {pv.defenseMult.toFixed(2)} de terreno e defesa</small></dd></div>
+          <div><dt>Força</dt><dd>{n0(pv.attack)} <small>= {n0(c)} × {n2(pv.attackMult)}</small></dd></div>
+          <div><dt>Resistência {pv.estimated ? 'estimada' : ''}</dt><dd>{n0(pv.defense)} <small>× {n2(pv.defenseMult)} de terreno e defesa</small></dd></div>
           <div><dt>Custo em tesouro</dt><dd>{n0(pv.launchCost)}</dd></div>
           <div><dt>Preparação</dt><dd>{pv.prepS ? secs(pv.prepS) : '—'} <small>{pv.plan?.mode === 'air' ? 'via base aérea' : 'deslocamento até o setor'}</small></dd></div>
           <div><dt>Duração estimada</dt><dd>{pv.durationS ? secs(pv.durationS) : '—'}</dd></div>

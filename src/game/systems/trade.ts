@@ -3,7 +3,7 @@
 // interrompe a rota até haver outro caminho.
 import { BUILDINGS, effectAt } from '../config/buildings';
 import { RULES } from '../config/rules';
-import { fail, fmt, isAlly, logEvent, nextId, ok, playerName, territoryName, type Game, type Result } from '../engine/core';
+import { dec, fail, fmt, isAlly, logEvent, nextId, ok, playerName, territoryName, type Game, type Result } from '../engine/core';
 import type { TradeRouteState } from '../state/types';
 import { level } from './formulas';
 import { passableFor, planTravel, type TravelPlan } from './mobility';
@@ -102,7 +102,7 @@ export function createTrade(game: Game, p: number, a: number, b: number): Result
     createdS: s.timeS,
   };
   s.tradeRoutes.push(r);
-  logEvent(game, 'trade', `${playerName(game, p)} abriu rota comercial ${territoryName(game, a)}–${territoryName(game, b)} (+${pv.value.toFixed(1)}/s).`, [p, pv.partner].filter((x, i, arr) => x >= 0 && arr.indexOf(x) === i), a);
+  logEvent(game, 'trade', `${playerName(game, p)} abriu rota comercial ${territoryName(game, a)}–${territoryName(game, b)} (+${dec(pv.value, 1)}/s).`, [p, pv.partner].filter((x, i, arr) => x >= 0 && arr.indexOf(x) === i), a);
   return ok(r.id);
 }
 

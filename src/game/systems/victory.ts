@@ -1,7 +1,7 @@
 // Condições de vitória: domínio (meta configurável, mantida por um tempo),
 // eliminação e, ao fim do tempo limite, pontuação.
 import { RULES } from '../config/rules';
-import { alliesOf, logEvent, playerName, type Game } from '../engine/core';
+import { alliesOf, dec, logEvent, playerName, type Game } from '../engine/core';
 import type { WinnerInfo } from '../state/types';
 
 export interface ScoreRow {
@@ -124,7 +124,7 @@ export function stepVictory(game: Game): void {
       mode: 'pontos',
       players: [top.player],
       atS: s.timeS,
-      reason: `Tempo esgotado. Vitória por pontos: ${playerName(game, top.player)} com ${top.score.toFixed(1).replace('.', ',')} pontos (${top.territories} territórios).`,
+      reason: `Tempo esgotado. Vitória por pontos: ${playerName(game, top.player)} com ${dec(top.score, 1)} pontos (${top.territories} territórios).`,
     });
   }
 }

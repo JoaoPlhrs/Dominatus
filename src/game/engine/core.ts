@@ -104,3 +104,8 @@ export function countOwned(game: Game, p: number): number {
 export function fmt(n: number): string {
   return Math.round(n).toLocaleString('pt-BR');
 }
+
+/** Número com casas decimais fixas e vírgula, como se escreve em português. */
+export function dec(n: number, digits = 2): string {
+  return n.toFixed(digits).replace('.', ',');
+}

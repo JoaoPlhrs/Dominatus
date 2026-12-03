@@ -8,7 +8,7 @@
 import { BUILDINGS, effectAt } from '../config/buildings';
 import { RULES } from '../config/rules';
 import { TERRAIN } from '../config/terrain';
-import { clamp, fail, fmt, logEvent, nextId, ok, playerName, relation, territoryName, type Game, type Result } from '../engine/core';
+import { clamp, dec, fail, fmt, logEvent, nextId, ok, playerName, relation, territoryName, type Game, type Result } from '../engine/core';
 import { otherSide, sectorName, type Sector } from '../map/graph';
 import type { DisputeState, TransferState } from '../state/types';
 import { guardCap, level, localResistance, neutralGuard, reserveInfo } from './formulas';
@@ -145,13 +145,13 @@ export function previewDispute(game: Game, p: number, target: number, sectorId: 
 
   const modifiers: DisputePreview['modifiers'] = [];
   const terr = TERRAIN[sec.terrain];
-  if (terr.defense !== 1) modifiers.push({ label: terr.defense > 1.15 ? `Terreno difícil (${terr.label})` : terr.label, value: `resistência ×${terr.defense.toFixed(2)}`, good: false });
+  if (terr.defense !== 1) modifiers.push({ label: terr.defense > 1.15 ? `Terreno difícil (${terr.label})` : terr.label, value: `resistência ×${dec(terr.defense)}`, good: false });
   const cdl = level(st, 'city_defense');
   if (cdl > 0) modifiers.push({ label: 'Proteção elevada', value: `defesa urbana +${Math.round(effectAt(BUILDINGS.city_defense.effects.defense, cdl) * 100)}%`, good: false });
   const conn = effectAt(BUILDINGS.land_base.effects.connection, level(s.terr[from], 'land_base'));
   if (conn > 0) modifiers.push({ label: 'Conexão reforçada', value: `+${Math.round(conn * 100)}% de força`, good: true });
   if (sec.kind === 'land' && sec.km >= RULES.dispute.longFrontKm) modifiers.push({ label: 'Fronteira extensa', value: `+${Math.round(RULES.dispute.longFrontBonus * 100)}% de força`, good: true });
-  if (pl.readiness < 0.999) modifiers.push({ label: 'Prontidão', value: `×${pl.readiness.toFixed(2)}`, good: false });
+  if (pl.readiness < 0.999) modifiers.push({ label: 'Prontidão', value: `×${dec(pl.readiness)}`, good: false });
   if (st.owner >= 0 && st.stability < 50) modifiers.push({ label: 'Estabilidade baixa no alvo', value: `${Math.round(st.stability)}`, good: true });
 
   const res: DisputePreview = {
@@ -291,8 +291,8 @@ function activate(game: Game, d: DisputeState): void {
   d.status = 'active';
   d.startS = s.timeS;
   d.explain = [
-    `Força: ${fmt(d.attackIn)} de reserva × ${d.attackMult.toFixed(2)} = ${fmt(d.attack0)}.`,
-    `Resistência: (própria ${fmt(raw.local)} + reserva local ${fmt(raw.guard)} + respostas ${fmt(d.defenseIn)}) × ${d.defenseMult.toFixed(2)} = ${fmt(d.defense0)}.`,
+    `Força: ${fmt(d.attackIn)} de reserva × ${dec(d.attackMult)} = ${fmt(d.attack0)}.`,
+    `Resistência: (própria ${fmt(raw.local)} + reserva local ${fmt(raw.guard)} + respostas ${fmt(d.defenseIn)}) × ${dec(d.defenseMult)} = ${fmt(d.defense0)}.`,
   ];
 }
 

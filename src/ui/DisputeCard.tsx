@@ -7,7 +7,7 @@ import type { DisputeState } from '../game/state/types';
 import { previewInvest, previewRespond } from '../game/systems/disputes';
 import { checkProposal } from '../game/systems/diplomacy';
 import { useGame } from './ctx';
-import { n0, secs } from './format';
+import { n0, n2, secs } from './format';
 import { Glyph, Swatch } from './Glyph';
 
 function sideName(game: Game, p: number): string {
@@ -32,7 +32,7 @@ export function DisputeCard({ d, compact = false }: { d: DisputeState; compact?:
   let status: string;
   let k = 0.5;
   if (d.status === 'preparing') {
-    status = `Começa em ${secs(d.prepEndS - now)}. Força a caminho: ${n0(d.committed)} × ${d.attackMult.toFixed(2)}.`;
+    status = `Começa em ${secs(d.prepEndS - now)}. Força a caminho: ${n0(d.committed)} × ${n2(d.attackMult)}.`;
   } else {
     const a = Math.max(0, d.attack), b = Math.max(0, d.defense);
     k = a + b > 0 ? a / (a + b) : 0.5;

@@ -6,7 +6,7 @@ import { BOT_PROFILES, DIFFICULTY, type BotProfile, type DifficultyRule } from '
 import { BUILDINGS, type BuildingType } from '../config/buildings';
 import { RULES } from '../config/rules';
 import { applyCommand, type Command } from '../engine/commands';
-import { alliesOf, countOwned, fmt, ownedBy, rand, relation, territoryName, type Game } from '../engine/core';
+import { alliesOf, countOwned, dec, fmt, ownedBy, rand, relation, territoryName, type Game } from '../engine/core';
 import { otherSide, type Sector } from '../map/graph';
 import { previewBuild } from '../systems/construction';
 import { maxAllies } from '../systems/diplomacy';
@@ -256,7 +256,7 @@ function expandOption(game: Game, p: number, prof: BotProfile, diff: DifficultyR
       kind: 'expand',
       score: prof.expand * (0.7 + 0.6 * fill) * (0.8 + Math.min(0.6, c.score * 4)),
       cmd: { type: 'dispute', target: c.t, sectorId: c.sec.id, commit },
-      why: `disputou ${territoryName(game, c.t)}${owner >= 0 ? ` (de ${s.players[owner].name})` : ''} com ${fmt(commit)}: razão ${pv.ratio.toFixed(2)}, risco ${pv.risk}`,
+      why: `disputou ${territoryName(game, c.t)}${owner >= 0 ? ` (de ${s.players[owner].name})` : ''} com ${fmt(commit)}: razão ${dec(pv.ratio)}, risco ${pv.risk}`,
     };
   }
   return null;
@@ -385,7 +385,7 @@ function tradeOption(game: Game, p: number, prof: BotProfile): Option | null {
     kind: 'trade',
     score: (0.35 + 0.35 * prof.build + 0.2 * prof.diplomacy) * Math.min(1.4, best.value / 1.2),
     cmd: { type: 'trade_create', a: best.a, b: best.b },
-    why: `abriu rota ${territoryName(game, best.a)}–${territoryName(game, best.b)} (+${best.value.toFixed(1)}/s)`,
+    why: `abriu rota ${territoryName(game, best.a)}–${territoryName(game, best.b)} (+${dec(best.value, 1)}/s)`,
   };
 }
 

@@ -20,7 +20,7 @@ import { canSee } from '../game/systems/visibility';
 import { DisputePlanner } from './DisputePlanner';
 import { DisputeCard } from './DisputeCard';
 import { useGame, useTick } from './ctx';
-import { n0, n1, pct, pop, roman, secs, signed } from './format';
+import { n0, n1, n2, pct, pop, roman, secs, signed } from './format';
 import { Glyph, Swatch } from './Glyph';
 
 const ORDER: BuildingType[] = ['urban_center', 'commercial_hub', 'land_base', 'city_defense', 'naval_base', 'air_base'];
@@ -101,7 +101,7 @@ function TerritoryDetails({ t }: { t: number }) {
           <dt>Renda</dt>
           <dd>{signed(inc.total)}/s</dd>
           <div className="tip" role="tooltip">
-            Base {n1(inc.base)} + população {n1(inc.pop)}, × economia {inc.econ.toFixed(2)} × estabilidade {inc.stability.toFixed(2)} × infraestrutura {inc.infra.toFixed(2)} × construções {inc.buildings.toFixed(2)}.
+            Base {n1(inc.base)} + população {n1(inc.pop)}, × economia {n2(inc.econ)} × estabilidade {n2(inc.stability)} × infraestrutura {n2(inc.infra)} × construções {n2(inc.buildings)}.
           </div>
         </div>
         <div>

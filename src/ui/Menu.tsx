@@ -13,6 +13,8 @@ import { Backdrop } from './Backdrop';
 import { HelpContent } from './Overlays';
 import { Glyph, Swatch } from './Glyph';
 import { MapPicker } from './MapPicker';
+import { DEFAULT_TRIBES, PAINT_GOALS } from '../game/paint/setup';
+import { PAINT } from '../game/paint/rules';
 
 export type OnlineAction =
   | { kind: 'quick'; mode: GameMode }
@@ -30,6 +32,8 @@ interface Props {
 
 /** metas de domínio oferecidas no menu, de 35% a 80% */
 const SHARE_OPTIONS = Array.from({ length: 10 }, (_, i) => Math.round((0.35 + i * 0.05) * 100) / 100);
+
+const PAINT_TEXT = 'Cada facção é uma tinta. Nasça onde quiser e cresça clicando no mapa, célula a célula, por cima das fronteiras. Para tomar terra de outra facção é preciso levar mais tropas do que ela tem em casa, e a tomada é aos poucos. Com cidades, fábricas, fortes, portos, barcos e solvente.';
 
 const DIFF_TEXT: Record<Difficulty, string> = {
   facil: 'Rivais decidem devagar, olham poucos alvos e demoram a defender.',
@@ -58,6 +62,8 @@ export function Menu({ initial, reducedMotion, onStart, onOnline, loading, error
   const profile = () => ({ name: st.humanName.trim() || FACTION_NAMES[st.humanStyle], style: st.humanStyle });
 
   const chosen = maps.find((m) => m.id === st.mapId);
+  const paint = st.mode === 'paintwar';
+  const tribes = st.tribes ?? DEFAULT_TRIBES;
 
   const house = (
       <fieldset>
@@ -121,10 +127,13 @@ export function Menu({ initial, reducedMotion, onStart, onOnline, loading, error
               <div className="segmentado" role="radiogroup" aria-label="Modo de jogo">
                 <button type="button" role="radio" aria-checked={mode === 'classico'} className={mode === 'classico' ? 'on' : ''} onClick={() => setMode('classico')}>Clássico</button>
                 <button type="button" role="radio" aria-checked={mode === 'ascensao'} className={mode === 'ascensao' ? 'on' : ''} onClick={() => setMode('ascensao')}>Ascensão</button>
+                <button type="button" role="radio" aria-checked={mode === 'paintwar'} className={mode === 'paintwar' ? 'on' : ''} onClick={() => setMode('paintwar')}>PaintWar</button>
               </div>
               <p className="sub mapa-texto">
                 {mode === 'classico'
                   ? 'As regras de sempre, com pessoas no lugar de alguns rivais. Os lugares vazios ficam com bots.'
+                  : mode === 'paintwar'
+                  ? PAINT_TEXT
                   : `Antes de começar, cada jogador recebe três cartas de potência, sorteadas entre ${POWER_IDS.length}, e escolhe um estilo de governo: imperial, militarista, socialismo de mercado, talassocracia e outros. Cada um muda o jeito de jogar. Só existe online.`}
               </p>
             </fieldset>
@@ -166,12 +175,20 @@ export function Menu({ initial, reducedMotion, onStart, onOnline, loading, error
             </div>
           </div>
         ) : (
-          <form className="opcoes" onSubmit={(e) => { e.preventDefault(); onStart({ ...st, humanName: st.humanName.trim() || FACTION_NAMES[st.humanStyle], seed: Math.floor(Math.random() * 2 ** 31) }); }}>
+          <form className="opcoes" onSubmit={(e) => { e.preventDefault(); onStart({ ...st, mode: paint ? 'paintwar' : 'classico', humanName: st.humanName.trim() || FACTION_NAMES[st.humanStyle], seed: Math.floor(Math.random() * 2 ** 31) }); }}>
+            <fieldset>
+              <legend>Modo</legend>
+              <div className="segmentado" role="radiogroup" aria-label="Modo de jogo">
+                <button type="button" role="radio" aria-checked={!paint} className={!paint ? 'on' : ''} onClick={() => set({ mode: 'classico' })}>Clássico</button>
+                <button type="button" role="radio" aria-checked={paint} className={paint ? 'on' : ''} onClick={() => set({ mode: 'paintwar' })}>PaintWar</button>
+              </div>
+              <p className="sub mapa-texto">{paint ? PAINT_TEXT : 'Territórios inteiros, construções, disputas por setor de fronteira, comércio e diplomacia.'}</p>
+            </fieldset>
             <fieldset>
               <legend>Mapa</legend>
               <MapPicker maps={maps} value={st.mapId} onChange={chooseMap} />
               {mapErr ? <p className="aviso">{mapErr}</p> : !maps.length ? <p className="sub">Carregando mapas…</p> : null}
-              {chosen ? <p className="sub mapa-texto">{chosen.blurb} Partidas de cerca de {presetForMap(chosen.territories).timeLimitMin} min.{chosen.big ? ' Mapa enorme: pede um computador mais folgado e leva mais tempo para carregar.' : ''}</p> : null}
+              {chosen ? <p className="sub mapa-texto">{chosen.blurb} {paint ? 'No PaintWar as divisões do mapa são só referência.' : `Partidas de cerca de ${presetForMap(chosen.territories).timeLimitMin} min.`}{chosen.big ? ' Mapa enorme: pede um computador mais folgado e leva mais tempo para carregar.' : ''}</p> : null}
             </fieldset>
             {house}
             <fieldset className="grade">
@@ -194,23 +211,48 @@ export function Menu({ initial, reducedMotion, onStart, onOnline, loading, error
                   ))}
                 </div>
               </div>
-              <label className="campo">
-                Meta de domínio
-                <select value={st.dominationShare} onChange={(e) => set({ dominationShare: Number(e.target.value) })}>
-                  {SHARE_OPTIONS.map((v) => <option key={v} value={v}>{Math.round(v * 100)}% do mapa{chosen?.victoryShare === v ? ' (sugerida)' : ''}</option>)}
-                </select>
-              </label>
+              {paint ? (
+                <>
+                  <div className="campo">
+                    <span id="rotulo-tribos">Tribos</span>
+                    <span className="passo" role="group" aria-labelledby="rotulo-tribos">
+                      <button type="button" className="btn mini" onClick={() => set({ tribes: Math.max(0, tribes - 2) })} aria-label="Menos tribos">−</button>
+                      <strong aria-live="polite">{tribes}</strong>
+                      <button type="button" className="btn mini" onClick={() => set({ tribes: Math.min(30, tribes + 2) })} aria-label="Mais tribos">+</button>
+                    </span>
+                  </div>
+                  <label className="campo">
+                    Meta de terra
+                    <select value={st.paintGoal ?? PAINT.victory.goal} onChange={(e) => set({ paintGoal: Number(e.target.value) })}>
+                      {PAINT_GOALS.map((v) => <option key={v} value={v}>{Math.round(v * 100)}% da terra</option>)}
+                    </select>
+                  </label>
+                </>
+              ) : (
+                <label className="campo">
+                  Meta de domínio
+                  <select value={st.dominationShare} onChange={(e) => set({ dominationShare: Number(e.target.value) })}>
+                    {SHARE_OPTIONS.map((v) => <option key={v} value={v}>{Math.round(v * 100)}% do mapa{chosen?.victoryShare === v ? ' (sugerida)' : ''}</option>)}
+                  </select>
+                </label>
+              )}
               <label className="campo">
                 Tempo limite
                 <select value={st.timeLimitMin} onChange={(e) => set({ timeLimitMin: Number(e.target.value) })}>
                   {[0, 10, 15, 20, 25, 30, 45].map((v) => <option key={v} value={v}>{v ? `${v} min` : 'Sem limite'}</option>)}
                 </select>
               </label>
-              <label className="check">
-                <input type="checkbox" checked={st.allianceVictory} onChange={(e) => set({ allianceVictory: e.target.checked })} />
-                Aliados somam territórios para a vitória
-              </label>
-              <p className="sub largo">{DIFF_TEXT[st.difficulty]} Cada rival recebe um perfil: {Object.values(BOT_PROFILES).map((b) => b.label.toLowerCase()).join(', ')}.</p>
+              {paint ? (
+                <p className="sub largo">{DIFF_TEXT[st.difficulty]} As tribos, em cinza, só crescem e se defendem.</p>
+              ) : (
+                <>
+                  <label className="check">
+                    <input type="checkbox" checked={st.allianceVictory} onChange={(e) => set({ allianceVictory: e.target.checked })} />
+                    Aliados somam territórios para a vitória
+                  </label>
+                  <p className="sub largo">{DIFF_TEXT[st.difficulty]} Cada rival recebe um perfil: {Object.values(BOT_PROFILES).map((b) => b.label.toLowerCase()).join(', ')}.</p>
+                </>
+              )}
             </fieldset>
             {error ? <p className="aviso" role="alert">{error}</p> : null}
             <div className="acoes-menu">

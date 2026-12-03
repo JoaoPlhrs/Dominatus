@@ -9,6 +9,10 @@ import { Menu, type OnlineAction } from '../ui/Menu';
 import { OnlineRoom } from '../ui/OnlineRoom';
 import { OnlineSession, defaultConfig } from '../net/session';
 import { LocalHost, type GameHost } from './host';
+import { isPaintHost, LocalPaintHost, type PaintHost } from './painthost';
+import { createPaint } from '../game/paint/engine';
+import { paintSettingsFrom } from '../game/paint/setup';
+import { PaintScreen } from '../ui/PaintScreen';
 import { loadMap } from './maps';
 import { createStore, loadJSON, loadPrefs, saveJSON, savePrefs, useStore, type Prefs } from './store';
 
@@ -30,7 +34,7 @@ export function App() {
   const prefs = useMemo(() => createStore<Prefs>(loadPrefs()), []);
   const p = useStore(prefs, (x) => x);
   const [setup, setSetup] = useState<MatchSettings>(() => loadJSON(SETUP_KEY, DEFAULT_SETUP));
-  const [host, setHost] = useState<GameHost | null>(null);
+  const [host, setHost] = useState<GameHost | PaintHost | null>(null);
   const [session, setSession] = useState<OnlineSession | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -47,8 +51,9 @@ export function App() {
     saveJSON(SETUP_KEY, s);
     loadMap(s.mapId)
       .then((map) => {
-        const game = createGame(map, { ...s, mode: 'classico', seats: undefined });
-        const h = new LocalHost(game);
+        const h = s.mode === 'paintwar'
+          ? new LocalPaintHost(createPaint(map, paintSettingsFrom(s)), 0)
+          : new LocalHost(createGame(map, { ...s, mode: 'classico', seats: undefined }));
         h.start();
         setHost((old) => { old?.stop(); return h; });
       })
@@ -66,7 +71,7 @@ export function App() {
     const sess = new OnlineSession();
     sess.onLaunch = (h) => setHost(h);
     setSession((old) => { old?.leave(); return sess; });
-    const mode = a.kind === 'join' ? 'classico' : a.mode;
+    const mode = a.kind === 'join' ? setup.mode ?? 'classico' : a.mode;
     const next = { ...setup, humanName: profile.name, humanStyle: profile.style, mode };
     setSetup(next);
     saveJSON(SETUP_KEY, next);
@@ -75,6 +80,9 @@ export function App() {
     else void sess.joinCode(profile, a.code);
   }, [setup]);
 
+  if (host && isPaintHost(host)) {
+    return <PaintScreen key={host.game.state.settings.seed + host.game.map.id} host={host} prefs={prefs} onNewMatch={host.online ? toMenu : newMatch} onMenu={toMenu} />;
+  }
   if (host) {
     return <GameScreen key={host.game.state.settings.seed + host.game.map.id} host={host} prefs={prefs} onNewMatch={host.online ? toMenu : newMatch} onMenu={toMenu} />;
   }

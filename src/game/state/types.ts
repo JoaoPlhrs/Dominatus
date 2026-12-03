@@ -4,7 +4,7 @@ import type { BotProfileId, Difficulty } from '../config/bots';
 import type { BuildingType } from '../config/buildings';
 import type { PowerId } from '../config/powers';
 
-export type GameMode = 'classico' | 'ascensao';
+export type GameMode = 'classico' | 'ascensao' | 'paintwar';
 
 /** Um assento humano numa partida com vários jogadores. */
 export interface SeatSpec {
@@ -35,6 +35,10 @@ export interface MatchSettings {
   mode?: GameMode;
   /** vários humanos (multijogador); substitui humanName/humanStyle */
   seats?: SeatSpec[];
+  /** PaintWar: fração da terra que dá a vitória */
+  paintGoal?: number;
+  /** PaintWar: quantas tribos neutras */
+  tribes?: number;
 }
 
 export interface PowerState {

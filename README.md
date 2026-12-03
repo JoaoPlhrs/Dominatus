@@ -9,6 +9,9 @@ pessoas. O mapa inteiro é um mosaico de pedra.
 - **Ascensão** (só online): cada jogador escolhe uma entre três cartas de
   potência, sorteadas de 16, e cada carta muda a economia, a guerra e traz uma
   mecânica própria.
+- **PaintWar** (sozinho ou online): cada facção é uma tinta. Você escolhe onde
+  nascer e cresce clicando no mapa, célula a célula, por cima das fronteiras,
+  tomando a terra dos rivais aos pouquinhos.
 - **13 mapas**, abertos pela setinha do seletor: Mundo, Europa, Américas do
   Sul e do Norte, Ásia, África, Oceania, Oriente Médio, Sudeste Asiático, três
   mapas fictícios (Arquipélago, Mar Interior e Pangeia) e o **Mundo XL**, com
@@ -152,7 +155,7 @@ C abre a crônica; I esconde ou mostra os painéis (também pelo botão do olho)
 
 ## Jogar online
 
-No menu, abra a aba **Online** e escolha o modo (Clássico ou Ascensão):
+No menu, abra a aba **Online** e escolha o modo (Clássico, Ascensão ou PaintWar):
 
 - **Partida pública**: entra na primeira sala aberta do mesmo modo com
   qualquer pessoa que esteja procurando. Se não houver nenhuma, o jogo abre
@@ -203,6 +206,38 @@ recebem uma potência e usam os decretos.
 
 Os números exatos de cada carta estão em `src/game/config/powers.ts` e em
 [docs/game-balance.md](docs/game-balance.md#modo-ascensão).
+
+### Modo PaintWar
+
+![Partida de PaintWar na Europa: cada facção é uma mancha de tinta](docs/img/paintwar.jpg)
+
+No PaintWar as linhas dos países são só desenho: o mapa vira uma grade fina
+(cerca de 60 mil células de terra; 90 mil no Mundo XL) e cada facção é uma
+mancha de tinta que avança célula a célula.
+
+1. **Nascer**: clique onde quer começar e ganhe uma mancha pequena. Os bots e
+   as tribos já estão no mapa; sozinho, a partida começa quando você escolhe.
+   Online, todos escolhem ao mesmo tempo (30 s).
+2. **Expandir**: cada clique envia uma parte das suas tropas (10% a 100%,
+   teclas 1 a 6). Em terra livre, a frente se espalha pela sua borda e puxa
+   para onde você clicou; cada célula custa tropas, mais em montanha e deserto.
+3. **Atacar**: contra outra facção, cada célula custa mais quanto mais tropas
+   ela tem em casa por célula. Só avança quem leva mais tropas, e a tomada é
+   aos pouquinhos. Frentes opostas se anulam; uma frente pode recuar e devolver
+   75% do que sobrou.
+4. **Tropas e ouro**: as tropas se recuperam até um teto que cresce com a
+   terra. O ouro paga **cidade** (teto maior), **fábrica** (renda), **forte**
+   (defesa ×2,2 em volta), **porto** (comércio e mais um barco) e o
+   **solvente**, que dissolve a tinta alheia num círculo.
+5. **Mar**: clicar numa costa distante manda um barco pela água, partindo da
+   sua costa mais próxima; ao chegar, ele vira uma frente.
+6. **Proteção e tribos**: nos primeiros 90 s ninguém ataca outra facção. As
+   tribos, em cinza, só crescem e se defendem.
+
+Vence quem pintar a meta de terra (de 50% a 90%; padrão 70%), ficar sozinho
+ou tiver mais terra quando o tempo acabar. Atalhos: Q cidade, F fábrica,
+E forte, R porto, X solvente, H volta para a sua tinta, 0 mostra o mapa
+inteiro, espaço pausa (sozinho). As regras ficam em `src/game/paint/`.
 
 ### Como funciona a conexão
 

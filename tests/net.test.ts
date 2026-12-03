@@ -8,63 +8,14 @@ import { computeEcon } from '../src/game/systems/economy';
 import type { GameHost } from '../src/app/host';
 import { DiffEncoder, adoptSnapshot, applyDiff } from '../src/net/sync';
 import { OnlineSession, defaultConfig } from '../src/net/session';
-import { setTransport, type NetMessage, type NetRoom } from '../src/net/transport';
+import { setTransport } from '../src/net/transport';
 import { realMap, settings } from './fixtures';
+import { memoryHub, until, wait } from './hub';
 
 vi.mock('../src/app/maps', async () => {
   const { realMap: rm } = await import('./fixtures');
   return { loadMap: async (id: string) => rm(id), loadIndex: async () => [] };
 });
-
-/** Salas em memória; as mensagens passam por JSON como na rede. */
-function memoryHub() {
-  const rooms = new Map<string, Map<string, { msg: Array<(m: NetMessage, f: string) => void>; join: Array<(id: string) => void>; leave: Array<(id: string) => void> }>>();
-  let seq = 0;
-  return async (roomId: string): Promise<NetRoom> => {
-    const id = `p${++seq}`;
-    let room = rooms.get(roomId);
-    if (!room) { room = new Map(); rooms.set(roomId, room); }
-    const me = { msg: [] as Array<(m: NetMessage, f: string) => void>, join: [] as Array<(id: string) => void>, leave: [] as Array<(id: string) => void> };
-    const others = [...room.keys()];
-    room.set(id, me);
-    const r = room;
-    setTimeout(() => {
-      for (const o of others) {
-        const peer = r.get(o);
-        if (!peer) continue;
-        for (const f of peer.join) f(id);
-        for (const f of me.join) f(o);
-      }
-    }, 5);
-    return {
-      selfId: id,
-      send: (msg, to) => {
-        const wire = JSON.stringify(msg);
-        for (const [pid, peer] of r) {
-          if (pid === id || (to && to !== pid)) continue;
-          setTimeout(() => { for (const f of peer.msg) f(JSON.parse(wire) as NetMessage, id); }, 2);
-        }
-      },
-      onMessage: (fn) => { me.msg.push(fn); },
-      onJoin: (fn) => { me.join.push(fn); },
-      onLeave: (fn) => { me.leave.push(fn); },
-      peers: () => [...r.keys()].filter((x) => x !== id),
-      leave: () => {
-        if (!r.delete(id)) return;
-        for (const peer of r.values()) for (const f of peer.leave) f(id);
-      },
-    };
-  };
-}
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until(cond: () => boolean, ms = 4000): Promise<void> {
-  const t0 = Date.now();
-  while (!cond()) {
-    if (Date.now() - t0 > ms) throw new Error('tempo esgotado');
-    await wait(10);
-  }
-}
 
 afterEach(() => setTransport(null));
 
@@ -114,8 +65,8 @@ describe('sessão online', () => {
     const b = new OnlineSession();
     let hostGame: GameHost | null = null;
     let clientGame: GameHost | null = null;
-    a.onLaunch = (h) => { hostGame = h; };
-    b.onLaunch = (h) => { clientGame = h; };
+    a.onLaunch = (h) => { hostGame = h as GameHost; };
+    b.onLaunch = (h) => { clientGame = h as GameHost; };
 
     await a.createRoom({ name: 'Ana', style: 1 }, { ...defaultConfig('ascensao', false), mapId: 'europe', bots: 2 }, '123456');
     expect(a.v.stage).toBe('lobby');
@@ -169,7 +120,7 @@ describe('sessão online', () => {
     const b2 = new OnlineSession();
     (b2 as unknown as { token: string }).token = (b as unknown as { token: string }).token;
     let back: GameHost | null = null;
-    b2.onLaunch = (h) => { back = h; };
+    b2.onLaunch = (h) => { back = h as GameHost; };
     await b2.joinCode({ name: 'Bia', style: 1 }, '123456');
     await until(() => back !== null, 3000);
     expect(hg.game.state.players[1].isBot).toBe(false);

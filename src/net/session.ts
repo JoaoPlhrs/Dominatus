@@ -17,6 +17,10 @@ import { createGame } from '../game/engine/create';
 import type { GameMap } from '../game/map/graph';
 import type { GameMode, GameState, MatchSettings } from '../game/state/types';
 import { NetClient, NetHost, type Seat } from './hosts';
+import type { PaintHost } from '../app/painthost';
+import { createPaint } from '../game/paint/engine';
+import { paintSettingsFrom } from '../game/paint/setup';
+import { PaintNetClient, PaintNetHost, type PaintSnap } from './paintnet';
 import { openRoom, type NetMessage, type NetRoom } from './transport';
 
 export const PROTOCOL = 1;
@@ -90,8 +94,10 @@ interface AdMsg {
 interface StartMsg {
   mapId: string;
   seats: Record<string, number>;
-  snap: GameState;
+  snap: GameState | PaintSnap;
   spawnIn: number;
+  /** modo da partida (PaintWar usa outro estado) */
+  mode?: GameMode;
 }
 
 function newToken(): string {
@@ -126,7 +132,7 @@ export class OnlineSession {
     hand: [], pick: null, draftEndsAt: 0, countdownEndsAt: 0, error: '', status: '',
   });
   /** chamado quando a partida começa */
-  onLaunch: ((host: GameHost) => void) | null = null;
+  onLaunch: ((host: GameHost | PaintHost) => void) | null = null;
 
   private room: NetRoom | null = null;
   private lobby: NetRoom | null = null;
@@ -135,8 +141,8 @@ export class OnlineSession {
   private timers: Array<ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>> = [];
   private hands: Record<string, PowerId[]> = {};
   private picks: Record<string, PowerId> = {};
-  private netHost: NetHost | null = null;
-  private client: NetClient | null = null;
+  private netHost: NetHost | PaintNetHost | null = null;
+  private client: NetClient | PaintNetClient | null = null;
   private ended = false;
   private gen = 0;
 
@@ -234,7 +240,7 @@ export class OnlineSession {
         if (seat && this.netHost) {
           // quem volta ainda não sabe quem é o anfitrião: a sala vem antes
           this.room?.send({ t: 'lobby', d: this.lobbyMsg() }, from);
-          this.room?.send({ t: 'start', d: { mapId: v.config.mapId, seats: { [from]: seat.index }, snap: this.netHost.snapshot(), spawnIn: Math.max(0, this.netHost.online!.spawnEndsAt - Date.now()) } satisfies StartMsg }, from);
+          this.room?.send({ t: 'start', d: { mapId: v.config.mapId, mode: v.config.mode, seats: { [from]: seat.index }, snap: this.netHost.snapshot(), spawnIn: Math.max(0, this.netHost.online!.spawnEndsAt - Date.now()) } satisfies StartMsg }, from);
         } else {
           this.room?.send({ t: 'full', d: 'A partida desta sala já começou.' }, from);
         }
@@ -356,13 +362,14 @@ export class OnlineSession {
         power: c.mode === 'ascensao' ? (this.picks[m.id] ?? this.hands[m.id]?.[0] ?? POWER_IDS[0]) : null,
       })),
     };
-    const game = createGame(map, settings);
     const seats: Seat[] = members.map((m, i) => ({ peerId: m.id, token: m.token, index: i }));
-    const host = new NetHost(game, this.room!, seats, v.code, SPAWN_MS);
+    const host = c.mode === 'paintwar'
+      ? new PaintNetHost(createPaint(map, paintSettingsFrom(settings)), this.room!, seats, v.code, SPAWN_MS)
+      : new NetHost(createGame(map, settings), this.room!, seats, v.code, SPAWN_MS);
     this.netHost = host;
     const seatMap: Record<string, number> = {};
     for (const s of seats) seatMap[s.peerId] = s.index;
-    this.room!.send({ t: 'start', d: { mapId: c.mapId, seats: seatMap, snap: host.snapshot(), spawnIn: SPAWN_MS } satisfies StartMsg });
+    this.room!.send({ t: 'start', d: { mapId: c.mapId, mode: c.mode, seats: seatMap, snap: host.snapshot(), spawnIn: SPAWN_MS } satisfies StartMsg });
     host.start();
     this.set({ stage: 'game', status: '' });
     this.onLaunch?.(host);
@@ -433,7 +440,9 @@ export class OnlineSession {
       this.fail((e as Error).message);
       return;
     }
-    const client = new NetClient({ map, state: d.snap }, this.room!, this.v.hostId, me, this.v.code, d.spawnIn);
+    const client = d.mode === 'paintwar'
+      ? new PaintNetClient(map, d.snap as PaintSnap, this.room!, this.v.hostId, me, this.v.code, d.spawnIn)
+      : new NetClient({ map, state: d.snap as GameState }, this.room!, this.v.hostId, me, this.v.code, d.spawnIn);
     this.client = client;
     client.start();
     // o mapa pode ter demorado: pede um estado novo

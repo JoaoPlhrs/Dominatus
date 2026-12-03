@@ -63,7 +63,7 @@ Fatos principais:
 
 - Gênero: estratégia em tempo real, estratégia territorial (jogo de conquista de mapa).
 - Preço: grátis, sem compras, anúncios nem cadastro. Não precisa instalar.
-- Modos: Clássico (sozinho ou online) e Ascensão (online), em que cada jogador escolhe uma entre três cartas de potência sorteadas de 16, como Coroa Imperial, Socialismo de Mercado, Talassocracia e Petroestado.
+- Modos: Clássico (sozinho ou online); Ascensão (online), em que cada jogador escolhe uma entre três cartas de potência sorteadas de 16, como Coroa Imperial, Socialismo de Mercado, Talassocracia e Petroestado; e PaintWar (sozinho ou online), em que cada facção é uma tinta que nasce onde o jogador escolhe e avança célula a célula por cima das fronteiras, tomando a terra dos rivais aos poucos.
 - Online: partida pública com qualquer pessoa ou sala privada com código de 6 dígitos; até 8 pessoas por sala, com bots completando as vagas.
 - Mapas: 13, entre eles Mundo XL (1.828 territórios, com estados e províncias de cada país), Mundo, Europa, Ásia, África, Américas, Oceania, Oriente Médio, Sudeste Asiático e três mapas fictícios (Arquipélago, Mar Interior, Pangeia).
 - Visual: o mapa inteiro é desenhado como um mosaico de pedra.
@@ -71,7 +71,7 @@ Fatos principais:
 ## Páginas
 
 - [Jogar Dominatus](${url}): o jogo, direto no navegador.
-- [Como jogar](${url}sobre/): regras, modos, as 16 potências do modo Ascensão, mapas e perguntas frequentes.
+- [Como jogar](${url}sobre/): regras, modos, as 16 potências do modo Ascensão, o PaintWar, mapas e perguntas frequentes.
 `;
 }
 

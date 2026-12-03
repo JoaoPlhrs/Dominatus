@@ -24,7 +24,10 @@ function useNow(on: boolean): number {
   return now;
 }
 
-const MODE_NAME = { classico: 'Clássico', ascensao: 'Ascensão' } as const;
+import { PAINT } from '../game/paint/rules';
+import { DEFAULT_TRIBES } from '../game/paint/setup';
+
+const MODE_NAME = { classico: 'Clássico', ascensao: 'Ascensão', paintwar: 'PaintWar' } as const;
 
 export function OnlineRoom({ session, reducedMotion, onLeave }: { session: OnlineSession; reducedMotion: boolean; onLeave: () => void }) {
   const v = useStore(session.view, (x) => x);
@@ -141,7 +144,7 @@ export function OnlineRoom({ session, reducedMotion, onLeave }: { session: Onlin
             <span id="rotulo-modo">Modo</span>
             {isHost && !c.isPublic ? (
               <div className="segmentado" role="radiogroup" aria-labelledby="rotulo-modo">
-                {(['classico', 'ascensao'] as const).map((m) => (
+                {(['classico', 'ascensao', 'paintwar'] as const).map((m) => (
                   <button type="button" key={m} role="radio" aria-checked={c.mode === m} className={c.mode === m ? 'on' : ''} onClick={() => session.updateConfig({ mode: m })}>{MODE_NAME[m]}</button>
                 ))}
               </div>
@@ -176,8 +179,8 @@ export function OnlineRoom({ session, reducedMotion, onLeave }: { session: Onlin
             ) : <strong>{c.timeLimitMin} min</strong>}
           </label>
           <div className="campo">
-            <span>Meta de domínio</span>
-            <strong>{Math.round(c.dominationShare * 100)}% do mapa</strong>
+            <span>{c.mode === 'paintwar' ? 'Meta de terra' : 'Meta de domínio'}</span>
+            <strong>{c.mode === 'paintwar' ? `${Math.round(PAINT.victory.goal * 100)}% da terra, com ${DEFAULT_TRIBES} tribos` : `${Math.round(c.dominationShare * 100)}% do mapa`}</strong>
           </div>
         </fieldset>
         <div className="acoes-menu">

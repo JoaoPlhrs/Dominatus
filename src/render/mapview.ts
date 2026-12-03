@@ -11,7 +11,21 @@ import { isEntrepot } from '../game/systems/trade';
 import { drawGlyph, type GlyphId } from './glyphs';
 import { landOverlayTile, patternTile, seaTile, TESS } from './textures';
 
-export type ViewMode = 'normal' | 'spawn' | 'dispute' | 'trade' | 'menu';
+export type ViewMode = 'normal' | 'spawn' | 'dispute' | 'trade' | 'menu' | 'paint';
+
+/**
+ * Camada extra desenhada por cima da terra (modo PaintWar): uma imagem em
+ * resolução de grade, ampliada com suavização e recortada pela costa real,
+ * e desenhos livres em unidades do mapa e em pixels de tela.
+ */
+export interface MapLayer {
+  /** imagem da tinta (1 pixel por célula) que cobre o mapa inteiro, e sua versão */
+  source(): { canvas: HTMLCanvasElement; version: number; cell: number } | null;
+  drawMap(g: CanvasRenderingContext2D, px: number, now: number): void;
+  drawScreen(g: CanvasRenderingContext2D, now: number): void;
+  /** há algo se mexendo (barcos, disparos): quadros mais frequentes */
+  animating(): boolean;
+}
 
 export interface ViewUI {
   mode: ViewMode;
@@ -27,6 +41,10 @@ export interface ViewCallbacks {
   onHover?: (t: number, x: number, y: number) => void;
   onClick?: (t: number, sectorId: string | null) => void;
   onCamera?: () => void;
+  /** clique (sem arrastar) em unidades do mapa */
+  onTap?: (mx: number, my: number) => void;
+  /** ponteiro sobre o mapa, em unidades do mapa e de tela (NaN ao sair) */
+  onPoint?: (mx: number, my: number, sx: number, sy: number) => void;
 }
 
 const NEUTRAL = '#D6CCB6';
@@ -111,6 +129,12 @@ export class MapView {
   private hoverT = -1;
   private destroyed = false;
   private ro: ResizeObserver;
+  private layer: MapLayer | null = null;
+  /** tinta já recortada pela terra, nas mesmas coordenadas da terra em cache */
+  private paintCache: HTMLCanvasElement;
+  private landMask: HTMLCanvasElement;
+  private maskValid = false;
+  private paintVer = -1;
 
   constructor(canvas: HTMLCanvasElement, cb: ViewCallbacks = {}) {
     this.canvas = canvas;
@@ -119,6 +143,8 @@ export class MapView {
     this.hitCtx = document.createElement('canvas').getContext('2d')!;
     this.seaCache = document.createElement('canvas');
     this.landCache = document.createElement('canvas');
+    this.paintCache = document.createElement('canvas');
+    this.landMask = document.createElement('canvas');
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas);
     this.resize();
@@ -202,6 +228,12 @@ export class MapView {
     this.fitAll(false);
   }
 
+  setLayer(layer: MapLayer | null): void {
+    this.layer = layer;
+    this.paintVer = -1;
+    this.dirty = true;
+  }
+
   setUI(ui: Partial<ViewUI>): void {
     this.ui = { ...this.ui, ...ui };
     this.dirty = true;
@@ -224,6 +256,12 @@ export class MapView {
     this.seaCache.height = ch;
     this.landCache.width = cw;
     this.landCache.height = ch;
+    this.paintCache.width = cw;
+    this.paintCache.height = ch;
+    this.landMask.width = cw;
+    this.landMask.height = ch;
+    this.maskValid = false;
+    this.paintVer = -1;
     this.cacheView = null;
     this.landDirty = 'all';
     if (this.game) this.updateLimits();
@@ -339,7 +377,11 @@ export class MapView {
     on('pointermove', (e) => this.onMove(e as PointerEvent));
     on('pointerup', (e) => this.onUp(e as PointerEvent));
     on('pointercancel', (e) => this.onUp(e as PointerEvent, true));
-    on('pointerleave', () => { if (!this.pointers.size) this.setHover(-1, 0, 0); });
+    on('pointerleave', () => {
+      if (this.pointers.size) return;
+      this.setHover(-1, 0, 0);
+      this.cb.onPoint?.(NaN, NaN, NaN, NaN);
+    });
     on('wheel', (e) => {
       const ev = e as WheelEvent;
       if (this.ui.mode === 'menu') return;
@@ -406,6 +448,8 @@ export class MapView {
     }
     if (this.ui.mode === 'menu') return;
     const [mx, my] = this.toMap(x, y);
+    this.cb.onPoint?.(mx, my, x, y);
+    if (this.ui.mode === 'paint') return;
     this.setHover(this.hitTest(mx, my), x, y);
   }
 
@@ -420,7 +464,8 @@ export class MapView {
       if (ds && !ds.moved && !cancel) {
         const [mx, my] = this.toMap(x, y);
         const sec = this.ui.mode === 'dispute' ? this.sectorAt(x, y) : null;
-        this.cb.onClick?.(this.hitTest(mx, my), sec);
+        if (this.ui.mode === 'paint') this.cb.onTap?.(mx, my);
+        else this.cb.onClick?.(this.hitTest(mx, my), sec);
       }
     }
   }
@@ -614,6 +659,8 @@ export class MapView {
       this.cacheView = { cx: this.cx, cy: this.cy, sc, low: interacting };
       this.drawSeaLayer(interacting);
       this.landDirty = 'all';
+      this.maskValid = false;
+      this.paintVer = -1;
     }
     if (this.landDirty) {
       this.drawLandLayer(this.landDirty === 'all' ? null : this.landDirty);
@@ -634,6 +681,15 @@ export class MapView {
       g.imageSmoothingQuality = 'low';
       g.drawImage(this.landCache, dx, dy, cw * k, ch * k);
     }
+    // tinta do PaintWar: multiplicada sobre o mosaico, que continua aparecendo
+    if (this.layer) {
+      this.updatePaintCache();
+      g.globalCompositeOperation = 'multiply';
+      if (k === 1) g.drawImage(this.paintCache, dx, dy);
+      else g.drawImage(this.paintCache, dx, dy, cw * k, ch * k);
+      g.globalCompositeOperation = 'source-over';
+      if (this.layer.animating()) this.anim = true;
+    }
 
     // transformação do mapa
     const ox = (this.w / 2 - this.cx * sc) * dpr;
@@ -641,6 +697,13 @@ export class MapView {
     g.setTransform(sc * dpr, 0, 0, sc * dpr, ox, oy);
     const px = 1 / sc; // um pixel CSS em unidades do mapa
 
+    if (this.layer) {
+      this.layer.drawMap(g, px, now);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.layer.drawScreen(g, now);
+      this.dirty = false;
+      return;
+    }
     // 4) troca de dono: a cor antiga recua enquanto as tesselas novas são assentadas
     this.drawFlips(now, px, T);
     // 7) rotas comerciais
@@ -655,6 +718,41 @@ export class MapView {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.drawLabels();
     this.dirty = false;
+  }
+
+  /** Refaz a tinta recortada pela terra quando a imagem da grade muda. */
+  private updatePaintCache(): void {
+    const src = this.layer?.source();
+    const c = this.paintCache;
+    const g = c.getContext('2d')!;
+    if (!this.maskValid && this.landAll) {
+      const m = this.landMask.getContext('2d')!;
+      m.setTransform(1, 0, 0, 1, 0, 0);
+      m.clearRect(0, 0, c.width, c.height);
+      this.cacheTransform(m);
+      m.fillStyle = '#fff';
+      m.fill(this.landAll, 'nonzero');
+      this.maskValid = true;
+      this.paintVer = -1;
+    }
+    if (!src || src.version === this.paintVer) return;
+    this.paintVer = src.version;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    this.cacheTransform(g);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src.canvas, 0, 0, src.canvas.width * src.cell, src.canvas.height * src.cell);
+    // fora da terra jogável a tinta não pinta (branco não muda nada no multiply)
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(this.landMask, 0, 0);
+    g.globalCompositeOperation = 'destination-over';
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'source-over';
   }
 
   /** As camadas em cache precisam ser refeitas para a vista atual? */

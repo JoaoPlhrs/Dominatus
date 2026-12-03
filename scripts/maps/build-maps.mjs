@@ -996,13 +996,13 @@ async function main() {
     const data = loadData();
     for (const cfg of wantReal) {
       const m = await buildMap(cfg, data);
-      index.push({ id: m.id, name: m.name, blurb: m.blurb, territories: m.territories.filter((t) => t.playable).length });
+      index.push({ id: m.id, name: m.name, blurb: m.blurb, territories: m.territories.filter((t) => t.playable).length, victoryShare: m.victoryShare });
     }
   }
   if (!only || only === 'archipelago') {
     const { cfg, data } = await archipelagoSource({ ms, topology });
     const m = await buildMap(cfg, data);
-    index.push({ id: m.id, name: m.name, blurb: m.blurb, territories: m.territories.filter((t) => t.playable).length });
+    index.push({ id: m.id, name: m.name, blurb: m.blurb, territories: m.territories.filter((t) => t.playable).length, victoryShare: m.victoryShare });
   }
   if (!only) {
     const order = ['world', 'europe', 'south-america', 'north-america', 'asia', 'africa', 'oceania', 'archipelago'];

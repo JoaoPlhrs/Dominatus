@@ -34,6 +34,9 @@ export type Command =
   | { type: 'buy_reserve'; amount: number };
 
 const int = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.floor(x) : NaN);
+
+/** Campos numéricos: se vierem, precisam ser números finitos (nada de NaN, texto ou Infinity). */
+const NUMERIC_FIELDS = ['territory', 'target', 'commit', 'amount', 'to', 'a', 'b', 'share', 'durationS'];
 const isBuilding = (b: unknown): b is BuildingType => typeof b === 'string' && b in BUILDINGS;
 
 /** Valida a forma do comando (vindo da rede, por exemplo) e executa. */
@@ -41,6 +44,11 @@ export function applyCommand(game: Game, p: number, cmd: Command): Result {
   const s = game.state;
   const pl = s.players[p];
   if (!pl) return fail('Facção inválida.');
+  if (!cmd || typeof cmd !== 'object') return fail('Comando inválido.');
+  for (const k of NUMERIC_FIELDS) {
+    const v = (cmd as unknown as Record<string, unknown>)[k];
+    if (v !== undefined && (typeof v !== 'number' || !Number.isFinite(v))) return fail('Comando inválido.');
+  }
   if (cmd.type === 'choose_start') return chooseStart(game, p, int(cmd.territory));
   if (s.phase !== 'running') return fail(s.phase === 'ended' ? 'A partida terminou.' : 'A partida ainda não começou.');
   if (pl.eliminated) return fail('Sua facção foi eliminada.');

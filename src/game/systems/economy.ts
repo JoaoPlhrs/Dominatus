@@ -126,7 +126,7 @@ export function previewBuyReserve(game: Game, p: number, amount: number): BuyRes
   const max = Math.max(0, Math.floor(ri.cap - ri.total));
   const perPoint = buyReserveCost(game, p, 1);
   if (max < 1) return { ok: false, reason: 'A reserva já está no limite.', cost: 0, max, perPoint };
-  if (amount < 1) return { ok: false, reason: 'Escolha uma quantidade.', cost: 0, max, perPoint };
+  if (!(amount >= 1)) return { ok: false, reason: 'Escolha uma quantidade.', cost: 0, max, perPoint };
   const cost = buyReserveCost(game, p, amount);
   if (amount > max) return { ok: false, reason: `Máximo agora: ${Math.floor(max)} (limite de reserva).`, cost, max, perPoint };
   if (cost > pl.treasury) return { ok: false, reason: 'Tesouro insuficiente.', cost, max, perPoint };

@@ -1,6 +1,9 @@
 // Configuração dos mapas gerados a partir do Natural Earth.
 // Todos os números aqui são parâmetros de geração (resolução, tamanho mínimo
 // de território, alcance de travessias marítimas), não regras de jogo.
+// `victoryShare` é a meta de domínio sugerida para o mapa (dado, não regra
+// fixa): o menu a usa como padrão e o jogador pode mudar. Valores ajustados
+// por simulação; ver docs/game-balance.md.
 
 const EUROPE_EXTRA = ['TUR', 'CYP', 'CYN', 'GEO', 'ARM', 'AZE'];
 
@@ -23,7 +26,7 @@ export const MAP_CONFIGS = [
     exclude: ['ATA', 'ATF', 'HMD', 'SGS', 'IOA', 'UMI', 'CSI', 'PGA', 'CLP', 'BVT', 'SPM'],
     groups: 'world',
     playable: () => true,
-    victoryShare: 0.6,
+    victoryShare: 0.5,
   },
   {
     id: 'europe',
@@ -46,7 +49,7 @@ export const MAP_CONFIGS = [
     straitKm: 90,
     maxSeaLinks: 4,
     playable: (p) => (p.continent === 'Europe' && p.adm0 !== 'RUS') || EUROPE_EXTRA.includes(p.adm0) || (p.adm0 === 'RUS' && ['CE', 'NW', 'SO', 'VO'].includes(p.group)),
-    victoryShare: 0.6,
+    victoryShare: 0.55,
   },
   {
     id: 'south-america',
@@ -115,7 +118,7 @@ export const MAP_CONFIGS = [
     straitKm: 160,
     maxSeaLinks: 4,
     playable: (p) => (p.continent === 'Asia' && p.adm0 !== 'TUR' && p.adm0 !== 'CYN' && p.adm0 !== 'CYP') || (p.adm0 === 'RUS' && ['UR', 'SW', 'SE', 'YA', 'PA', 'KA'].includes(p.group)),
-    victoryShare: 0.6,
+    victoryShare: 0.55,
   },
   {
     id: 'africa',
@@ -137,7 +140,7 @@ export const MAP_CONFIGS = [
     straitKm: 140,
     maxSeaLinks: 4,
     playable: (p) => p.continent === 'Africa',
-    victoryShare: 0.6,
+    victoryShare: 0.55,
   },
   {
     id: 'oceania',
@@ -160,6 +163,6 @@ export const MAP_CONFIGS = [
     straitKm: 160,
     maxSeaLinks: 5,
     playable: (p) => p.continent === 'Oceania' || p.adm0 === 'TLS' || p.adm0 === 'IDN',
-    victoryShare: 0.6,
+    victoryShare: 0.7,
   },
 ];

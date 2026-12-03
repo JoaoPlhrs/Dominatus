@@ -17,7 +17,7 @@ const DEFAULT_SETUP: MatchSettings = {
   seed: 1,
   bots: 7,
   difficulty: 'normal',
-  dominationShare: 0.5,
+  dominationShare: 0.55,
   timeLimitMin: 20,
   allianceVictory: false,
   humanName: FACTION_NAMES[0],

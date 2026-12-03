@@ -159,7 +159,7 @@ export function previewDispute(game: Game, p: number, target: number, sectorId: 
     ratio, risk: riskOf(ratio), prepS, durationS, launchCost: launchCost(commit), reserveAfter: pl.reserve - commit, modifiers, plan,
   };
   if (!plan) return { ...res, ok: false, reason: 'Sem caminho até este setor a partir dos seus pontos de mobilização.' };
-  if (commit < RULES.dispute.minCommit) return { ...res, ok: false, reason: `Comprometa pelo menos ${RULES.dispute.minCommit} de reserva.` };
+  if (!(commit >= RULES.dispute.minCommit)) return { ...res, ok: false, reason: `Comprometa pelo menos ${RULES.dispute.minCommit} de reserva.` };
   if (commit > pl.reserve + 1e-6) return { ...res, ok: false, reason: 'Reserva livre insuficiente.' };
   if (res.launchCost > pl.treasury) return { ...res, ok: false, reason: `Tesouro insuficiente: a disputa custa ${fmt(res.launchCost)}.` };
   return res;
@@ -248,7 +248,7 @@ export function previewRespond(game: Game, p: number, disputeId: string, amount:
   const max = Math.floor(pl.reserve * maxShare);
   const plan = planTravel(game, p, mobilizationPoints(game, p), dest, { allowAir: true, extraPassable: [dest] });
   if (!plan) return { ok: false, reason: 'Sem caminho até a disputa.', side, seconds: 0, max, plan: null };
-  if (amount < 1) return { ok: false, reason: 'Escolha uma quantidade.', side, seconds: plan.seconds, max, plan };
+  if (!(amount >= 1)) return { ok: false, reason: 'Escolha uma quantidade.', side, seconds: plan.seconds, max, plan };
   if (amount > max) return { ok: false, reason: `Máximo agora: ${fmt(max)}.`, side, seconds: plan.seconds, max, plan };
   return { ok: true, reason: '', side, seconds: plan.seconds, max, plan };
 }
@@ -407,7 +407,6 @@ export function stepDisputes(game: Game, dt: number, conquer: (t: number, newOwn
       d.attack = 0;
       restoreDefense(game, d);
       s.players[d.attacker].failCooldown[d.target] = s.timeS + RULES.dispute.failCooldownS;
-      s.players[d.attacker].stats.lost += 0;
       logEvent(
         game,
         'dispute_lost',
@@ -467,7 +466,7 @@ export function previewInvest(game: Game, p: number, t: number, amount: number):
   const stabilityGain = Math.min(100 - st.stability, amount / RULES.mobility.fundsPerStability);
   const defenseGain = defending ? Math.min(capLeft, amount * RULES.dispute.stabilityInvestK) : 0;
   if (stabilityGain <= 0.01 && defenseGain <= 0.01) return none(defending ? 'O reforço por investimento já chegou ao teto nesta disputa e a estabilidade está no máximo.' : 'A estabilidade já está no máximo.', max);
-  if (amount < 1) return { ok: false, reason: 'Escolha um valor.', stabilityGain, defenseGain, max };
+  if (!(amount >= 1)) return { ok: false, reason: 'Escolha um valor.', stabilityGain, defenseGain, max };
   if (amount > max) return { ok: false, reason: 'Tesouro insuficiente.', stabilityGain, defenseGain, max };
   return { ok: true, reason: '', stabilityGain, defenseGain, max };
 }

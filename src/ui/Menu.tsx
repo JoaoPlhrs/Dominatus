@@ -22,6 +22,9 @@ interface Props {
   error: string;
 }
 
+/** metas de domínio oferecidas no menu, de 35% a 80% */
+const SHARE_OPTIONS = Array.from({ length: 10 }, (_, i) => Math.round((0.35 + i * 0.05) * 100) / 100);
+
 const DIFF_TEXT: Record<Difficulty, string> = {
   facil: 'Rivais decidem devagar, olham poucos alvos e demoram a defender.',
   normal: 'Rivais atentos, que defendem quase sempre e planejam alguns passos.',
@@ -78,7 +81,7 @@ export function Menu({ initial, reducedMotion, onStart, loading, error }: Props)
   const set = (p: Partial<MatchSettings>) => setSt((x) => ({ ...x, ...p }));
   const chooseMap = (m: MapIndexEntry) => {
     const pr = presetForMap(m.territories);
-    set({ mapId: m.id, bots: pr.bots, timeLimitMin: pr.timeLimitMin });
+    set({ mapId: m.id, bots: pr.bots, timeLimitMin: pr.timeLimitMin, dominationShare: m.victoryShare ?? st.dominationShare });
   };
   const nameIsDefault = !st.humanName || FACTION_NAMES.includes(st.humanName);
 
@@ -165,7 +168,7 @@ export function Menu({ initial, reducedMotion, onStart, loading, error }: Props)
               <label className="campo">
                 Meta de domínio
                 <select value={st.dominationShare} onChange={(e) => set({ dominationShare: Number(e.target.value) })}>
-                  {[0.35, 0.4, 0.5, 0.6, 0.7, 0.8].map((v) => <option key={v} value={v}>{Math.round(v * 100)}% do mapa</option>)}
+                  {SHARE_OPTIONS.map((v) => <option key={v} value={v}>{Math.round(v * 100)}% do mapa{chosen?.victoryShare === v ? ' (sugerida)' : ''}</option>)}
                 </select>
               </label>
               <label className="campo">

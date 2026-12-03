@@ -219,7 +219,7 @@ export function previewAllyFunds(game: Game, p: number, to: number, amount: numb
   const max = Math.max(0, Math.floor(Math.min(pl.treasury * D.fundsTransferMaxShare, D.fundsTransferWindowMax - recent)));
   if (s.timeS - pl.lastFundsTransferS < D.fundsTransferCooldownS) return none(`Aguarde ${Math.ceil(D.fundsTransferCooldownS - (s.timeS - pl.lastFundsTransferS))} s entre envios.`, max);
   const seconds = allyFundsSeconds(game, p, to);
-  if (amount < 1) return { ok: false, reason: 'Escolha um valor.', max, seconds };
+  if (!(amount >= 1)) return { ok: false, reason: 'Escolha um valor.', max, seconds };
   if (amount > max) return { ok: false, reason: `Máximo agora: ${fmt(max)} (até ${Math.round(D.fundsTransferMaxShare * 100)}% do tesouro e ${fmt(D.fundsTransferWindowMax)} a cada ${D.fundsTransferWindowS / 60} min).`, max, seconds };
   return { ok: true, reason: '', max, seconds };
 }

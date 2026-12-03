@@ -69,4 +69,6 @@ export interface MapIndexEntry {
   name: string;
   blurb: string;
   territories: number;
+  /** meta de domínio sugerida para o mapa (o jogador pode mudar) */
+  victoryShare?: number;
 }

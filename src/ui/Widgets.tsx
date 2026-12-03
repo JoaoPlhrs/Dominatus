@@ -209,7 +209,8 @@ export function HoverCard() {
   const st = s.terr[hover];
   const o = st.owner;
   const vis = s.human >= 0 ? canSee(game, s.human, hover) : true;
-  const left = Math.min(x + 16, window.innerWidth - 240);
+  // coordenadas locais do mapa; o cartão fica dentro da área do jogo
+  const left = Math.max(4, Math.min(x + 16, (document.querySelector('.jogo')?.clientWidth ?? window.innerWidth) - 240));
   return (
     <div className="cartao-cursor placa" style={{ left, top: y + 16 }} aria-hidden>
       <strong>{info.name}</strong>

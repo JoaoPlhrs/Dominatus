@@ -211,7 +211,7 @@ export function GameScreen({ host, prefs, onNewMatch, onMenu }: Props) {
     const el = root.current;
     const bar = el?.querySelector('.topbar');
     if (!el || !bar) return;
-    const set = () => el.style.setProperty('--topo', `${Math.ceil(bar.getBoundingClientRect().bottom) + 8}px`);
+    const set = () => el.style.setProperty('--topo', `${Math.ceil(bar.getBoundingClientRect().bottom - el.getBoundingClientRect().top) + 8}px`);
     set();
     const ro = new ResizeObserver(set);
     ro.observe(bar);

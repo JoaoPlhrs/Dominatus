@@ -253,7 +253,7 @@ export function previewTransfer(game: Game, p: number, kind: 'reserve' | 'funds'
     cost = amount;
     if (amount > max) return { ok: false, reason: 'Tesouro insuficiente.', plan, cost, max, seconds: plan.seconds };
   }
-  if (amount <= 0) return { ok: false, reason: 'Escolha uma quantidade.', plan, cost, max, seconds: plan.seconds };
+  if (!(amount > 0)) return { ok: false, reason: 'Escolha uma quantidade.', plan, cost, max, seconds: plan.seconds };
   return { ok: true, reason: '', plan, cost, max, seconds: plan.seconds };
 }
 

@@ -7,6 +7,7 @@ import { clamp, fail, fmt, isAlly, logEvent, nextId, ok, playerName, territoryNa
 import { linkBetween, type Sector } from '../map/graph';
 import type { TransferKind, TransferState } from '../state/types';
 import { guardCap, level } from './formulas';
+import { mod } from './powers';
 
 /** Fila de prioridade mínima (heap binário) para o Dijkstra. */
 class MinHeap {
@@ -75,9 +76,9 @@ export function mobilizationPoints(game: Game, p: number): number[] {
   return out;
 }
 
-function seaSpeedFrom(game: Game, t: number): number {
+function seaSpeedFrom(game: Game, t: number, p: number): number {
   const st = game.state.terr[t];
-  return game.map.landUnitsPerS * RULES.mobility.seaSpeed * (1 + effectAt(BUILDINGS.naval_base.effects.seaSpeed, level(st, 'naval_base')));
+  return game.map.landUnitsPerS * RULES.mobility.seaSpeed * (1 + effectAt(BUILDINGS.naval_base.effects.seaSpeed, level(st, 'naval_base'))) * mod(game, p, 'seaSpeed');
 }
 
 function bestTravelFactor(sectors: Sector[]): number {
@@ -120,8 +121,8 @@ export function planTravel(
   const srcs = sources.filter((t) => canUse(t));
   if (!srcs.length) return null;
   for (const t of srcs) dist[t] = 0;
-  const land = map.landUnitsPerS;
-  const air = land * (RULES.mobility.airSpeed / RULES.mobility.landSpeed);
+  const land = map.landUnitsPerS * mod(game, p, 'landSpeed');
+  const air = map.landUnitsPerS * (RULES.mobility.airSpeed / RULES.mobility.landSpeed) * mod(game, p, 'airSpeed');
   const heap = new MinHeap();
   for (const t of srcs) heap.push(t, 0);
   while (heap.size) {
@@ -142,7 +143,7 @@ export function planTravel(
           const ust = s.terr[u];
           if (level(ust, 'naval_base') <= 0) continue;
         }
-        cost = (l.dist / seaSpeedFrom(game, u)) * TERRAIN[sec.terrain].travel;
+        cost = (l.dist / seaSpeedFrom(game, u, p)) * TERRAIN[sec.terrain].travel;
         kind = 1;
       } else {
         cost = (l.dist / land) * bestTravelFactor(l.sectors);
@@ -303,7 +304,7 @@ export function sendTransfer(game: Game, p: number, kind: 'reserve' | 'funds', t
     pl.treasury -= amount;
   }
   const tr = createTransfer(game, p, kind, amount, pv.plan);
-  if (p === game.state.human) {
+  if (!pl.isBot) {
     logEvent(game, 'transfer', `${kind === 'reserve' ? 'Reforço' : 'Fundos'} de ${fmt(amount)} a caminho de ${territoryName(game, to)}.`, [p], to);
   }
   return ok(tr.id);

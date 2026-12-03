@@ -2,8 +2,17 @@
 
 Estratégia territorial em tempo real no navegador. Escolha onde começar num
 mapa real, construa, dispute fronteiras setor a setor e negocie alianças
-contra rivais controlados pelo computador. O mapa inteiro é um mosaico de
-pedra.
+contra rivais controlados pelo computador, sozinho ou online com outras
+pessoas. O mapa inteiro é um mosaico de pedra.
+
+- **Clássico**: sozinho contra bots ou online.
+- **Ascensão** (só online): cada jogador escolhe uma entre três cartas de
+  potência, sorteadas de 16, e cada carta muda a economia, a guerra e traz uma
+  mecânica própria.
+- **13 mapas**, abertos pela setinha do seletor: Mundo, Europa, Américas do
+  Sul e do Norte, Ásia, África, Oceania, Oriente Médio, Sudeste Asiático, três
+  mapas fictícios (Arquipélago, Mar Interior e Pangeia) e o **Mundo XL**, com
+  1.828 territórios: os estados, províncias e regiões de cada país.
 
 ![Menu com o mapa da Europa ao fundo](docs/img/menu.jpg)
 
@@ -133,9 +142,75 @@ npm run build:artifact
 7. Vence quem mantiver a meta de domínio por 20 segundos, eliminar os rivais
    ou tiver mais pontos quando o tempo acabar.
 
-Atalhos: Espaço pausa; 1, 2 e 3 mudam a velocidade; setas movem o mapa; + e −
+Atalhos (partida sozinho): Espaço pausa; 1, 2 e 3 mudam a velocidade; setas movem o mapa; + e −
 dão zoom; H volta à capital; 0 mostra o mapa inteiro; D abre a diplomacia;
 C abre a crônica; / busca um território; Esc fecha painéis e abre o menu.
+
+## Jogar online
+
+No menu, abra a aba **Online** e escolha o modo (Clássico ou Ascensão):
+
+- **Partida pública**: entra na primeira sala aberta do mesmo modo com
+  qualquer pessoa que esteja procurando. Se não houver nenhuma, o jogo abre
+  uma sala pública e espera; quando chega o segundo jogador, a partida começa
+  sozinha em 45 s.
+- **Criar sala privada**: gera um código de 6 dígitos. Quem cria é o
+  anfitrião: escolhe mapa, modo, bots, dificuldade e tempo, e começa quando
+  quiser.
+- **Entrar com código**: digite os 6 dígitos que o anfitrião passou.
+
+Até 8 pessoas por sala; os bots completam as vagas. Todos escolhem a capital
+ao mesmo tempo (30 s, depois o jogo escolhe por quem não escolheu). Não há
+pausa nem velocidade: o tempo corre igual para todos. Se alguém sai ou cai, a
+facção passa para um bot. Quem recarregar a página e entrar de novo com o
+mesmo código, na mesma aba, volta para a própria facção (o código fica na
+barra superior durante a partida).
+
+### Modo Ascensão
+
+![Escolha entre três cartas de potência](docs/img/ascensao-cartas.jpg)
+
+Depois de o anfitrião clicar em **Distribuir as cartas**, cada jogador recebe
+três cartas sorteadas (outro jogador pode receber a mesma) e tem 25 s para
+escolher uma; sem escolha, fica a primeira. A
+potência fica no alto da coluna da direita durante a partida. Os bots também
+recebem uma potência e usam os decretos.
+
+| Carta | Inspiração | Mecânica |
+| --- | --- | --- |
+| Coroa Imperial | impérios coloniais europeus | **Anexação** (decreto): toma um território neutro vizinho sem disputa, pagando em tesouro |
+| Estado-Quartel | militarismo prussiano | **Mobilização Geral** (decreto): soma metade do limite à reserva livre; todos os territórios perdem estabilidade |
+| Socialismo de Mercado | modelo chinês | **Zona Econômica Especial** (decreto): até 3 territórios com renda ×1,75 e infraestrutura mais rápida |
+| República Mercantil | Veneza e a Liga Hanseática | **Contratar Mercenários** (decreto): compra reserva com tesouro a preço fixo |
+| Talassocracia | potências navais | **Desembarque**: disputas por travessia marítima mais fortes e com preparação mais curta |
+| Horda das Estepes | impérios nômades | **Saque**: cada conquista rende tesouro na hora |
+| Federação | Estados Unidos, Alemanha | **Milícias Estaduais**: cada território refaz sozinho a própria reserva |
+| Regime do Fervor | mobilização ideológica do século XX | **Fervor**: a defesa cresce com a estabilidade |
+| Tecnocracia | Singapura | **Inovação**: cada nível de obra concluído soma renda e regeneração de reserva |
+| Autocracia | partido único | **Lei Marcial** (decreto): 30 s de estabilidade e defesa maiores, com renda pela metade |
+| Liga de Cidades | cidades-Estado gregas | **Liga**: cada aliança ativa dá renda e defesa |
+| Estado de Bem-Estar | modelo nórdico | **Rede de Proteção**: tesouro negativo não derruba a estabilidade; disputas a derrubam pela metade |
+| Hegemonia Liberal | influência dos EUA no pós-guerra | **Sanções** (decreto): 45 s de renda e comércio menores para uma facção rival |
+| Vanguarda Revolucionária | movimentos revolucionários | **Agitação**: mais força contra territórios instáveis e facções maiores |
+| Fortaleza Isolada | Japão Tokugawa | **Fechar Fronteiras** (decreto): 40 s em que disputas contra você demoram mais e são mais fracas |
+| Petroestado | economias do Golfo | **Fundo Soberano**: o tesouro rende juros |
+
+![Partida online com a potência e o decreto no alto da coluna da direita](docs/img/ascensao-partida.jpg)
+
+Os números exatos de cada carta estão em `src/game/config/powers.ts` e em
+[docs/game-balance.md](docs/game-balance.md#modo-ascensão).
+
+### Como funciona a conexão
+
+Não há servidor do jogo. Os navegadores se conectam direto (WebRTC) e se
+encontram por relés públicos do protocolo Nostr, usados só para trocar o
+convite da conexão (biblioteca [Trystero](https://github.com/dmotz/trystero)).
+O navegador do anfitrião roda a partida e envia o estado aos outros cerca de
+4 vezes por segundo (de 10 a 17 KB/s por jogador nos mapas testados).
+
+Para testar várias abas no mesmo computador sem internet, abra o jogo com
+`?net=local` (as abas conversam por `BroadcastChannel`). `?relay=wss://…`
+troca a lista de relés.
 
 ## Documentação
 
@@ -144,7 +219,7 @@ C abre a crônica; / busca um território; Esc fecha painéis e abre o menu.
   e o que não pôde ser acessado.
 - [docs/design-direction.md](docs/design-direction.md): direção visual.
 - [docs/architecture.md](docs/architecture.md): stack, motor determinístico,
-  comandos, renderização e caminho para multijogador.
+  comandos, renderização e rede.
 - [docs/game-balance.md](docs/game-balance.md): fórmulas, travas contra bola
   de neve e resultados das simulações.
 - [docs/map-data.md](docs/map-data.md): fontes, licença e transformações dos
@@ -152,9 +227,19 @@ C abre a crônica; / busca um território; Esc fecha painéis e abre o menu.
 
 ## Limitações conhecidas
 
-- **Sem multijogador.** O motor está separado da interface e aceita só
-  comandos validados, como um servidor autoritativo precisaria, mas não há
-  rede, salas nem contas.
+- **Online sem servidor próprio.** A partida roda no navegador do
+  anfitrião; se ele fechar a aba, a partida acaba para todos. O anfitrião
+  poderia trapacear alterando o próprio navegador: jogue partidas sérias com
+  quem você conhece. Os outros jogadores recebem o estado inteiro do mapa
+  (não há neblina filtrada na rede).
+- **Conexão.** Sem servidor TURN, redes muito restritas (algumas redes
+  corporativas, de escola ou de celular) podem impedir a conexão direta entre
+  dois navegadores. A procura por partida pública depende dos relés Nostr
+  públicos estarem no ar. O online foi testado com várias abas e dois
+  navegadores pelo `BroadcastChannel` e por um relé Nostr local; os relés
+  públicos não puderam ser testados do ambiente de desenvolvimento.
+- **Mundo XL** pede um computador mais folgado: são 1.828 territórios, o
+  arquivo tem 2,9 MB (cerca de 0,8 MB comprimido) e as partidas duram 45 min.
 - **Balanceamento só por simulação.** Os números foram ajustados com partidas
   de bots contra bots; faltam partidas com pessoas. Nos mapas Mundo e Ásia,
   facções grandes acumulam tesouro sem destino no fim da partida, e o

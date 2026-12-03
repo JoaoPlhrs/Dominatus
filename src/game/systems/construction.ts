@@ -2,6 +2,7 @@
 import { BUILDINGS, BUILDING_LIMITS, effectAt, type BuildingType } from '../config/buildings';
 import { fail, fmt, logEvent, ok, plural, territoryName, type Game, type Result } from '../engine/core';
 import { buildCost, level, territoryIncome } from './formulas';
+import { mod, onBuilt } from './powers';
 
 export interface BuildPreview {
   ok: boolean;
@@ -69,7 +70,7 @@ export function previewBuild(game: Game, p: number, t: number, type: BuildingTyp
     ...base,
     ok: true,
     cost,
-    timeS: lvl.timeS,
+    timeS: Math.round(lvl.timeS * mod(game, p, 'buildTime')),
     upkeep: lvl.upkeep,
     upkeepDelta: lvl.upkeep - prevUpkeep,
     effect: effectText(type, toLevel),
@@ -132,6 +133,7 @@ export function stepConstruction(game: Game, dt: number): void {
         slot.level = slot.work.toLevel;
         slot.work = null;
         s.players[st.owner].stats.built += 1;
+        onBuilt(game, st.owner);
         logEvent(game, 'built', `${BUILDINGS[type as BuildingType].name}${slot.level > 1 ? ` ${roman(slot.level)}` : ''} pronto em ${territoryName(game, t)}.`, [st.owner], t);
       }
     }

@@ -1,21 +1,27 @@
 // Tela inicial: o mapa escolhido aparece vivo ao fundo (uma partida entre
 // bots), e a placa à esquerda reúne as opções da partida.
-import { useEffect, useRef, useState } from 'react';
-import { LocalHost } from '../app/host';
-import { loadIndex, loadMap } from '../app/maps';
+import { useEffect, useState } from 'react';
+import { loadIndex } from '../app/maps';
 import { BOT_PROFILES } from '../game/config/bots';
 import { DIFFICULTY, type Difficulty } from '../game/config/bots';
 import { FACTION_NAMES, FACTION_STYLES } from '../game/config/factions';
 import { presetForMap } from '../game/config/rules';
-import { createGame } from '../game/engine/create';
 import type { MapIndexEntry } from '../game/map/types';
-import type { MatchSettings } from '../game/state/types';
-import { MapView } from '../render/mapview';
+import type { GameMode, MatchSettings } from '../game/state/types';
+import { POWER_IDS } from '../game/config/powers';
+import { Backdrop } from './Backdrop';
 import { HelpContent } from './Overlays';
 import { Glyph, Swatch } from './Glyph';
+import { MapPicker } from './MapPicker';
+
+export type OnlineAction =
+  | { kind: 'quick'; mode: GameMode }
+  | { kind: 'create'; mode: GameMode }
+  | { kind: 'join'; code: string };
 
 interface Props {
   initial: MatchSettings;
+  onOnline: (a: OnlineAction, profile: { name: string; style: number }) => void;
   reducedMotion: boolean;
   onStart: (s: MatchSettings) => void;
   loading: boolean;
@@ -31,53 +37,17 @@ const DIFF_TEXT: Record<Difficulty, string> = {
   dificil: 'Rivais rápidos, que comparam muitos alvos e reagem em um segundo.',
 };
 
-export function Menu({ initial, reducedMotion, onStart, loading, error }: Props) {
+export function Menu({ initial, reducedMotion, onStart, onOnline, loading, error }: Props) {
+  const [tab, setTab] = useState<'solo' | 'online'>(() => (initial.mode === 'ascensao' ? 'online' : 'solo'));
+  const [mode, setMode] = useState<GameMode>(initial.mode ?? 'classico');
+  const [code, setCode] = useState('');
   const [maps, setMaps] = useState<MapIndexEntry[]>([]);
   const [st, setSt] = useState<MatchSettings>(initial);
   const [help, setHelp] = useState(false);
   const [mapErr, setMapErr] = useState('');
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const view = useRef<MapView | null>(null);
-  const demo = useRef<LocalHost | null>(null);
-
   useEffect(() => {
     loadIndex().then(setMaps).catch((e: Error) => setMapErr(e.message));
   }, []);
-
-  useEffect(() => {
-    const v = new MapView(canvas.current!, {});
-    v.setUI({ mode: 'menu', showLabels: false, reducedMotion });
-    v.drift = true;
-    view.current = v;
-    return () => { v.destroy(); view.current = null; demo.current?.stop(); };
-  }, [reducedMotion]);
-
-  // partida de demonstração no mapa escolhido
-  useEffect(() => {
-    let cancel = false;
-    loadMap(st.mapId).then((map) => {
-      if (cancel || !view.current) return;
-      demo.current?.stop();
-      const preset = presetForMap(map.playable.length);
-      const game = createGame(map, { ...st, humanName: '', bots: preset.bots + 1, seed: 7, difficulty: 'normal', timeLimitMin: 0, dominationShare: 0.9 });
-      const host = new LocalHost(game);
-      // ritmo normal: a demonstração é só fundo, não precisa correr
-      host.speed = 1;
-      host.start();
-      demo.current = host;
-      view.current.timeFn = () => host.renderTime();
-      view.current.setGame(game);
-      // o mapa aparece na área livre, à direita da placa
-      const wide = window.innerWidth > 760;
-      const free = wide ? window.innerWidth - Math.min(600, window.innerWidth * 0.45) : window.innerWidth;
-      const s = Math.min(free / (map.width * 0.8), window.innerHeight / (map.height * 0.8));
-      view.current.scale = s;
-      view.current.driftShift = wide ? (window.innerWidth - free) / 2 : 0;
-      view.current.cx = map.width / 2 - view.current.driftShift / s;
-      view.current.cy = map.height / 2;
-    }).catch((e: Error) => setMapErr(e.message));
-    return () => { cancel = true; };
-  }, [st.mapId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (p: Partial<MatchSettings>) => setSt((x) => ({ ...x, ...p }));
   const chooseMap = (m: MapIndexEntry) => {
@@ -85,17 +55,57 @@ export function Menu({ initial, reducedMotion, onStart, loading, error }: Props)
     set({ mapId: m.id, bots: pr.bots, timeLimitMin: pr.timeLimitMin, dominationShare: m.victoryShare ?? st.dominationShare });
   };
   const nameIsDefault = !st.humanName || FACTION_NAMES.includes(st.humanName);
+  const profile = () => ({ name: st.humanName.trim() || FACTION_NAMES[st.humanStyle], style: st.humanStyle });
 
   const chosen = maps.find((m) => m.id === st.mapId);
 
+  const house = (
+      <fieldset>
+        <legend>Sua casa</legend>
+        <input
+          className="nome"
+          value={st.humanName}
+          maxLength={28}
+          onChange={(e) => set({ humanName: e.target.value })}
+          aria-label="Nome da sua facção"
+          placeholder={FACTION_NAMES[st.humanStyle]}
+        />
+        <div className="pedras" role="radiogroup" aria-label="Cor e padrão">
+          {FACTION_STYLES.map((fs, i) => (
+            <button
+              type="button"
+              key={i}
+              role="radio"
+              aria-checked={st.humanStyle === i}
+              aria-label={`${fs.stone}, padrão ${fs.pattern}`}
+              className={`pedra ${st.humanStyle === i ? 'on' : ''}`}
+              onClick={() => set({ humanStyle: i, humanName: nameIsDefault ? FACTION_NAMES[i] : st.humanName })}
+              title={`${fs.stone}, padrão ${fs.pattern}`}
+            >
+              <Swatch style={i} size={24} title={fs.stone} />
+            </button>
+          ))}
+        </div>
+      </fieldset>
+  );
+
+
   return (
     <div className="menu">
-      <canvas ref={canvas} className="mapa fundo" aria-hidden />
+      <Backdrop mapId={st.mapId} reducedMotion={reducedMotion} onError={setMapErr} />
       <main className="menu-placa placa">
         <header className="logo">
           <h1 aria-label="Dominatus">DOMINATVS</h1>
           <p>Estratégia territorial em tempo real. Construa, dispute fronteiras e negocie alianças num mapa feito de pedra.</p>
         </header>
+        <div className="abas-menu" role="tablist" aria-label="Tipo de partida">
+          <button role="tab" type="button" aria-selected={tab === 'solo'} className={tab === 'solo' ? 'on' : ''} onClick={() => setTab('solo')}>
+            <Glyph id="casa" size={14} /> Sozinho
+          </button>
+          <button role="tab" type="button" aria-selected={tab === 'online'} className={tab === 'online' ? 'on' : ''} onClick={() => setTab('online')}>
+            <Glyph id="mundo" size={14} /> Online
+          </button>
+        </div>
         {help ? (
           <div className="menu-ajuda">
             <HelpContent />
@@ -103,49 +113,67 @@ export function Menu({ initial, reducedMotion, onStart, loading, error }: Props)
               <button className="btn" onClick={() => setHelp(false)}>Voltar às opções</button>
             </div>
           </div>
+        ) : tab === 'online' ? (
+          <div className="opcoes">
+            {house}
+            <fieldset>
+              <legend>Modo</legend>
+              <div className="segmentado" role="radiogroup" aria-label="Modo de jogo">
+                <button type="button" role="radio" aria-checked={mode === 'classico'} className={mode === 'classico' ? 'on' : ''} onClick={() => setMode('classico')}>Clássico</button>
+                <button type="button" role="radio" aria-checked={mode === 'ascensao'} className={mode === 'ascensao' ? 'on' : ''} onClick={() => setMode('ascensao')}>Ascensão</button>
+              </div>
+              <p className="sub mapa-texto">
+                {mode === 'classico'
+                  ? 'As regras de sempre, com pessoas no lugar de alguns rivais. Os lugares vazios ficam com bots.'
+                  : `Antes de começar, cada jogador recebe três cartas de potência, sorteadas entre ${POWER_IDS.length}, e escolhe um estilo de governo: imperial, militarista, socialismo de mercado, talassocracia e outros. Cada um muda o jeito de jogar. Só existe online.`}
+              </p>
+            </fieldset>
+            <fieldset className="jogar-online">
+              <legend>Jogar</legend>
+              <div className="via">
+                <button type="button" className="btn primario grande" onClick={() => onOnline({ kind: 'quick', mode }, profile())}>
+                  <Glyph id="mundo" size={14} /> Jogar com qualquer pessoa
+                </button>
+                <span className="sub">Entra numa sala pública aberta deste modo, ou abre uma e espera alguém chegar.</span>
+              </div>
+              <div className="via">
+                <button type="button" className="btn grande" onClick={() => onOnline({ kind: 'create', mode }, profile())}>
+                  <Glyph id="chave" size={14} /> Criar sala privada
+                </button>
+                <span className="sub">Você recebe um código de 6 dígitos para passar aos amigos.</span>
+              </div>
+              <form className="via codigo" onSubmit={(e) => { e.preventDefault(); if (code.length === 6) onOnline({ kind: 'join', code }, profile()); }}>
+                <label className="campo">
+                  Entrar com código
+                  <input
+                    className="nome codigo-input"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    placeholder="000000"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  />
+                </label>
+                <button type="submit" className="btn grande" disabled={code.length !== 6}>Entrar</button>
+              </form>
+            </fieldset>
+            <p className="sub">A conexão é direta entre os navegadores; a partida roda no navegador de quem cria a sala. Redes muito fechadas (algumas empresas e escolas) podem impedir a conexão.</p>
+            {error ? <p className="aviso" role="alert">{error}</p> : null}
+            <div className="acoes-menu">
+              <button type="button" className="btn" onClick={() => setHelp(true)}>Como jogar</button>
+            </div>
+          </div>
         ) : (
           <form className="opcoes" onSubmit={(e) => { e.preventDefault(); onStart({ ...st, humanName: st.humanName.trim() || FACTION_NAMES[st.humanStyle], seed: Math.floor(Math.random() * 2 ** 31) }); }}>
             <fieldset>
               <legend>Mapa</legend>
-              <div className="mapas">
-                {maps.map((m) => (
-                  <label key={m.id} className={`mapa-op ${st.mapId === m.id ? 'on' : ''}`}>
-                    <input type="radio" name="mapa" checked={st.mapId === m.id} onChange={() => chooseMap(m)} />
-                    <strong>{m.name}</strong>
-                    <span className="sub">{m.territories}</span>
-                  </label>
-                ))}
-              </div>
+              <MapPicker maps={maps} value={st.mapId} onChange={chooseMap} />
               {mapErr ? <p className="aviso">{mapErr}</p> : !maps.length ? <p className="sub">Carregando mapas…</p> : null}
-              {chosen ? <p className="sub mapa-texto">{chosen.blurb} {chosen.territories} territórios; partidas de cerca de {presetForMap(chosen.territories).timeLimitMin} min.</p> : null}
+              {chosen ? <p className="sub mapa-texto">{chosen.blurb} Partidas de cerca de {presetForMap(chosen.territories).timeLimitMin} min.{chosen.big ? ' Mapa enorme: pede um computador mais folgado e leva mais tempo para carregar.' : ''}</p> : null}
             </fieldset>
-            <fieldset>
-              <legend>Sua casa</legend>
-              <input
-                className="nome"
-                value={st.humanName}
-                maxLength={28}
-                onChange={(e) => set({ humanName: e.target.value })}
-                aria-label="Nome da sua facção"
-                placeholder={FACTION_NAMES[st.humanStyle]}
-              />
-              <div className="pedras" role="radiogroup" aria-label="Cor e padrão">
-                {FACTION_STYLES.map((fs, i) => (
-                  <button
-                    type="button"
-                    key={i}
-                    role="radio"
-                    aria-checked={st.humanStyle === i}
-                    aria-label={`${fs.stone}, padrão ${fs.pattern}`}
-                    className={`pedra ${st.humanStyle === i ? 'on' : ''}`}
-                    onClick={() => set({ humanStyle: i, humanName: nameIsDefault ? FACTION_NAMES[i] : st.humanName })}
-                    title={`${fs.stone}, padrão ${fs.pattern}`}
-                  >
-                    <Swatch style={i} size={24} title={fs.stone} />
-                  </button>
-                ))}
-              </div>
-            </fieldset>
+            {house}
             <fieldset className="grade">
               <legend>Partida</legend>
               <div className="campo">
@@ -195,7 +223,7 @@ export function Menu({ initial, reducedMotion, onStart, loading, error }: Props)
         )}
       </main>
       <footer className="creditos">
-        Fronteiras e população: Natural Earth (domínio público), simplificadas para o jogo. Divisões e nomes servem à jogabilidade e não expressam posição política. O arquipélago é fictício.
+        Fronteiras e população: Natural Earth (domínio público), simplificadas para o jogo. Divisões e nomes servem à jogabilidade e não expressam posição política. Arquipélago, Mar Interior e Pangeia são fictícios.
       </footer>
     </div>
   );

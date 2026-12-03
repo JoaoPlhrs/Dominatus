@@ -210,6 +210,7 @@ export interface MatchPreset {
 }
 
 export function presetForMap(playable: number): MatchPreset {
+  if (playable >= 1000) return { bots: 11, timeLimitMin: 45 };
   if (playable >= 200) return { bots: 9, timeLimitMin: 25 };
   if (playable >= 100) return { bots: 7, timeLimitMin: 20 };
   if (playable >= 60) return { bots: 5, timeLimitMin: 18 };

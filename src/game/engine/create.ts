@@ -1,6 +1,7 @@
 // Criação de partidas: facções, estado inicial dos territórios, escolha do
 // território inicial e posições espaçadas para os bots.
 import { BOT_PROFILE_IDS } from '../config/bots';
+import { POWER_IDS, type PowerId } from '../config/powers';
 import { FACTION_NAMES, FACTION_STYLES } from '../config/factions';
 import { RULES } from '../config/rules';
 import type { GameMap } from '../map/graph';
@@ -35,7 +36,19 @@ function makePlayer(i: number, name: string, style: number, isBot: boolean, sett
     botNextS: 0,
     botMemory: {},
     cooldowns: {},
+    power: null,
+    effects: {},
   };
+}
+
+function givePower(pl: PlayerState, id: PowerId): void {
+  pl.power = { id, readyAtS: 20, zones: [], innovation: 0, uses: 0 };
+}
+
+/** Assentos humanos efetivos da partida (um só no jogo solo). */
+export function seatsOf(settings: MatchSettings) {
+  if (settings.seats?.length) return settings.seats;
+  return settings.humanName ? [{ name: settings.humanName, style: settings.humanStyle, power: null }] : [];
 }
 
 export function createGame(map: GameMap, settings: MatchSettings): Game {
@@ -66,13 +79,18 @@ export function createGame(map: GameMap, settings: MatchSettings): Game {
   };
   const game: Game = { map, state };
 
-  // facções
+  // facções: humanos primeiro, nos índices 0..n-1
   const styles = FACTION_STYLES.map((_, i) => i);
-  if (settings.humanName) {
-    state.players.push(makePlayer(0, settings.humanName.slice(0, 28), humanStyle, false, settings, null));
-    state.human = 0;
-    styles.splice(styles.indexOf(humanStyle), 1);
+  const seats = seatsOf(settings);
+  for (const seat of seats.slice(0, FACTION_STYLES.length - 1)) {
+    let style = Math.max(0, Math.min(FACTION_STYLES.length - 1, seat.style | 0));
+    if (!styles.includes(style)) style = styles[0];
+    const pl = makePlayer(state.players.length, (seat.name || 'Jogador').slice(0, 28), style, false, settings, null);
+    if (settings.mode === 'ascensao') givePower(pl, seat.power && POWER_IDS.includes(seat.power) ? seat.power : POWER_IDS[Math.floor(rand(state) * POWER_IDS.length)]);
+    state.players.push(pl);
+    styles.splice(styles.indexOf(style), 1);
   }
+  if (seats.length) state.human = 0;
   // ordem dos estilos e perfis dos bots depende da semente
   for (let i = styles.length - 1; i > 0; i--) {
     const j = Math.floor(rand(state) * (i + 1));
@@ -83,10 +101,12 @@ export function createGame(map: GameMap, settings: MatchSettings): Game {
     const j = Math.floor(rand(state) * (i + 1));
     [profiles[i], profiles[j]] = [profiles[j], profiles[i]];
   }
-  const bots = Math.max(1, Math.min(FACTION_STYLES.length - state.players.length, settings.bots));
+  const minBots = state.players.length >= 2 ? 0 : 1;
+  const bots = Math.max(minBots, Math.min(FACTION_STYLES.length - state.players.length, settings.bots));
   for (let b = 0; b < bots; b++) {
     const style = styles[b];
     const pl = makePlayer(state.players.length, FACTION_NAMES[style], style, true, settings, profiles[b % profiles.length]);
+    if (settings.mode === 'ascensao') givePower(pl, POWER_IDS[Math.floor(rand(state) * POWER_IDS.length)]);
     state.players.push(pl);
   }
 
@@ -134,26 +154,63 @@ export function checkStart(game: Game, t: number): string {
   return '';
 }
 
-/** O jogador humano escolhe onde começar; em seguida os bots se posicionam. */
+/** Cada humano escolhe onde começar; quando todos escolheram, os bots se posicionam. */
 export function chooseStart(game: Game, p: number, t: number): Result {
   const s = game.state;
   if (s.phase !== 'spawn') return fail('A partida já começou.');
-  if (p !== s.human) return fail('Só o jogador humano escolhe agora.');
+  const pl = s.players[p];
+  if (!pl || pl.isBot) return fail('Só jogadores humanos escolhem agora.');
+  if (pl.capital >= 0) return fail('Você já escolheu o território inicial.');
   const why = checkStart(game, t);
   if (why) return fail(why);
   claim(game, p, t);
-  startMatch(game);
+  maybeStart(game);
   return ok();
 }
 
-/** Sugere um bom território inicial (população média, várias fronteiras). */
-export function suggestStart(game: Game): number {
+/** Humanos que ainda não escolheram onde começar. */
+export function waitingForStart(game: Game): number[] {
+  const s = game.state;
+  return s.players.map((pl, i) => (!pl.isBot && pl.capital < 0 ? i : -1)).filter((i) => i >= 0);
+}
+
+function maybeStart(game: Game): void {
+  if (game.state.phase === 'spawn' && waitingForStart(game).length === 0) startMatch(game);
+}
+
+/** Fim do tempo de escolha: quem não escolheu recebe a sugestão. */
+export function forceStart(game: Game): void {
+  const s = game.state;
+  if (s.phase !== 'spawn') return;
+  for (const p of waitingForStart(game)) claim(game, p, suggestStart(game));
+  maybeStart(game);
+}
+
+/** Um humano saiu: a facção passa a ser conduzida por um bot. */
+export function takeOverByBot(game: Game, p: number): void {
+  const s = game.state;
+  const pl = s.players[p];
+  if (!pl || pl.isBot) return;
+  pl.isBot = true;
+  pl.profile = BOT_PROFILE_IDS[p % BOT_PROFILE_IDS.length];
+  pl.difficulty = s.settings.difficulty;
+  pl.botNextS = s.timeS + 1;
+  if (s.phase === 'running' && !pl.eliminated) {
+    logEvent(game, 'diplomacy', `${pl.name} saiu da partida; um bot assumiu a facção.`, [p], pl.capital);
+  }
+  maybeStart(game);
+}
+
+/**
+ * Sugere um bom território inicial (população média, várias fronteiras).
+ * `rnd` permite variar a sugestão sem mexer no sorteio da partida (online).
+ */
+export function suggestStart(game: Game, rnd: () => number = () => rand(game.state)): number {
   const c = candidates(game);
   if (!c.length) return game.map.playable[0];
-  const s = game.state;
   let best = c[0], bestScore = -Infinity;
   for (const t of c) {
-    const sc = startScore(game, t) + rand(s) * 0.8;
+    const sc = startScore(game, t) + rnd() * 0.8;
     if (sc > bestScore) { bestScore = sc; best = t; }
   }
   return best;
@@ -229,14 +286,17 @@ export function startMatch(game: Game): void {
   }
   s.phase = 'running';
   computeEcon(game);
-  const human = s.human >= 0 ? s.players[s.human] : null;
+  const humans = s.players.map((pl, i) => (!pl.isBot ? i : -1)).filter((i) => i >= 0);
+  const human = humans.length === 1 ? s.players[humans[0]] : null;
   logEvent(
     game,
     'start',
     human
       ? `${human.name} começa em ${territoryName(game, human.capital)}. ${s.players.length - 1} facções rivais disputam ${game.map.name}.`
-      : `${s.players.length} facções disputam ${game.map.name}.`,
-    human ? [s.human] : [],
+      : humans.length > 1
+        ? `${humans.length} jogadores e ${s.players.length - humans.length} bots disputam ${game.map.name}.`
+        : `${s.players.length} facções disputam ${game.map.name}.`,
+    humans,
     human ? human.capital : -1,
   );
 }

@@ -9,6 +9,7 @@ import { computeEcon, stepEconomy } from '../systems/economy';
 import { applyTerritoryArrival, stepTransfers } from '../systems/mobility';
 import { conquer } from '../systems/territory';
 import { stepTrade } from '../systems/trade';
+import { stepPowers } from '../systems/powers';
 import { stepVictory } from '../systems/victory';
 import type { Game } from './core';
 
@@ -25,6 +26,7 @@ export function stepGame(game: Game, dt: number = RULES.tick.dt): void {
 
   computeEcon(game);
   stepEconomy(game, dt, inDispute);
+  stepPowers(game, dt, inDispute);
   stepConstruction(game, dt);
   stepTransfers(game, (tr) => {
     if (!applyDisputeArrival(game, tr)) applyTerritoryArrival(game, tr);

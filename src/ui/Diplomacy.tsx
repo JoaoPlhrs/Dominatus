@@ -9,6 +9,7 @@ import { routesOf, tradeSlots } from '../game/systems/trade';
 import { useGame, useTick } from './ctx';
 import { n0, pct, secs, signed } from './format';
 import { Glyph, Swatch } from './Glyph';
+import { POWERS } from '../game/config/powers';
 
 export function Diplomacy() {
   useTick();
@@ -33,7 +34,7 @@ export function Diplomacy() {
         <button className="btn icon fechar" onClick={() => ui.set({ panel: 'none' })} aria-label="Fechar (Esc)"><Glyph id="fechar" size={12} /></button>
       </div>
       <p className="sub">
-        Alianças: {alliesOf(s, me).length} de {maxAllies(game)}. Aliados atravessam os territórios um do outro, não podem se disputar e
+        Alianças: {alliesOf(s, me).length} de {maxAllies(game, me)}. Aliados atravessam os territórios um do outro, não podem se disputar e
         {s.settings.allianceVictory ? ' somam territórios para a vitória.' : ' não somam territórios para a vitória nesta partida.'} Encerrar uma aliança abre {RULES.diplomacy.exitWindowS} s sem disputas entre os dois e custa {Math.abs(RULES.diplomacy.breakReputation)} de reputação.
       </p>
       <div className="faccoes">
@@ -53,7 +54,9 @@ export function Diplomacy() {
                   <strong>{p.name}</strong>
                   <span className="sub">
                     {p.eliminated ? 'Eliminada' : `${plural(n, 'território', 'territórios')} (${pct(n / total)})`}
+                    {p.isBot ? '' : '. Jogador'}
                     {p.profile ? `. Perfil ${BOT_PROFILES[p.profile].label.toLowerCase()}` : ''}
+                    {p.power ? `. ${POWERS[p.power.id].name}` : ''}
                     {p.reputation < 0 ? `. Reputação ${n0(p.reputation)}` : ''}
                   </span>
                 </div>

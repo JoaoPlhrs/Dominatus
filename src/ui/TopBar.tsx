@@ -88,6 +88,15 @@ export function TopBar() {
           sub={limit ? ` de ${clock(limit)}` : undefined}
           tip={limit ? 'Ao fim do tempo, vence quem tiver mais pontos (territórios, renda, população e estabilidade).' : 'Sem limite de tempo.'}
         />
+        {host.online ? (
+          <div className="sala-ao-vivo" title="Partida online: o tempo corre igual para todos e não há pausa.">
+            <Glyph id="mundo" size={16} />
+            <span className="stat-txt">
+              <span className="stat-label">{host.online.role === 'host' ? 'Sua sala' : 'Sala'}</span>
+              <span className="stat-value">{host.online.code}</span>
+            </span>
+          </div>
+        ) : (
         <div className="speed" role="group" aria-label="Velocidade">
           <button
             className={`btn icon ${host.paused ? 'on' : ''}`}
@@ -103,6 +112,7 @@ export function TopBar() {
             </button>
           ))}
         </div>
+        )}
         <div className="top-actions">
           <button className="btn" onClick={() => ui.set((u) => ({ panel: u.panel === 'diplomacy' ? 'none' : 'diplomacy' }))} title="Diplomacia (D)">
             <Glyph id="alianca" size={14} /> Diplomacia

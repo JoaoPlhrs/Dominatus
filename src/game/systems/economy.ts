@@ -4,6 +4,7 @@ import { BUILDINGS, effectAt } from '../config/buildings';
 import { RULES } from '../config/rules';
 import { clamp, type Game } from '../engine/core';
 import type { EconBreakdown } from '../state/types';
+import { hasPower, mod, tradeMult } from './powers';
 import { adminCost, buildingUpkeep, level, neutralGuard, popCapOf, readinessRegen, reserveInfo, stabilityTarget, territoryIncome } from './formulas';
 
 export function emptyEcon(): EconBreakdown {
@@ -29,14 +30,14 @@ export function computeEcon(game: Game): void {
   for (const r of s.tradeRoutes) {
     routeUpkeep[r.ownerA] += RULES.trade.upkeep;
     if (r.status !== 'active') continue;
-    trade[r.ownerA] += r.value;
-    if (r.ownerB !== r.ownerA) trade[r.ownerB] += r.value;
-    else trade[r.ownerA] += r.value * 0.5; // rota interna: as duas pontas são suas
+    trade[r.ownerA] += r.value * tradeMult(game, r.ownerA);
+    if (r.ownerB !== r.ownerA) trade[r.ownerB] += r.value * tradeMult(game, r.ownerB);
+    else trade[r.ownerA] += r.value * 0.5 * tradeMult(game, r.ownerA); // rota interna: as duas pontas são suas
   }
   for (let p = 0; p < n; p++) {
     const pl = s.players[p];
     if (pl.eliminated) { pl.econ = emptyEcon(); continue; }
-    const admin = adminCost(count[p]);
+    const admin = adminCost(count[p], game.map.unitScale) * mod(game, p, 'admin');
     const ri = reserveInfo(game, p);
     pl.econ = {
       territories: terrIncome[p],
@@ -79,17 +80,18 @@ export function stepEconomy(game: Game, dt: number, inDispute: Set<number>): voi
     const target = stabilityTarget(game, t, st.owner >= 0 ? counts[st.owner] : 0);
     if (inDispute.has(t)) {
       const shield = effectAt(BUILDINGS.city_defense.effects.stabilityShield, level(st, 'city_defense'));
-      st.stability -= R.stability.disputeLossPerS * (1 - shield) * dt;
+      const welfare = hasPower(game, st.owner, 'bem_estar') ? 0.5 : 1;
+      st.stability -= R.stability.disputeLossPerS * (1 - shield) * welfare * dt;
     } else if (st.stability < target) {
       st.stability = Math.min(target, st.stability + R.stability.recovery * dt);
     } else if (st.stability > target) {
       st.stability = Math.max(target, st.stability - R.stability.recovery * 0.5 * dt);
     }
-    if (st.owner >= 0 && s.players[st.owner].treasury < 0) st.stability -= R.economy.deficitStabilityLoss * dt;
+    if (st.owner >= 0 && s.players[st.owner].treasury < 0 && !hasPower(game, st.owner, 'bem_estar')) st.stability -= R.economy.deficitStabilityLoss * dt;
     st.stability = clamp(st.stability, 0, 100);
     // população (logística)
     st.popCap = popCapOf(game, t);
-    const growthBonus = 1 + effectAt(BUILDINGS.urban_center.effects.growth, level(st, 'urban_center'));
+    const growthBonus = (1 + effectAt(BUILDINGS.urban_center.effects.growth, level(st, 'urban_center'))) * (st.owner >= 0 ? mod(game, st.owner, 'popGrowth') : 1);
     const stabF = 0.3 + (0.7 * st.stability) / 100;
     if (st.pop < st.popCap) {
       st.pop += R.population.growth * growthBonus * stabF * st.pop * (1 - st.pop / st.popCap) * dt;
@@ -117,7 +119,7 @@ export interface BuyReservePreview { ok: boolean; reason: string; cost: number; 
 export function buyReserveCost(game: Game, p: number, amount: number): number {
   const ri = reserveInfo(game, p);
   const mid = (ri.total + amount / 2) / Math.max(1, ri.cap);
-  return Math.ceil(amount * RULES.reserve.buyBase * (1 + RULES.reserve.buyFillK * mid * mid));
+  return Math.ceil(amount * RULES.reserve.buyBase * (1 + RULES.reserve.buyFillK * mid * mid) * mod(game, p, 'buyReserve'));
 }
 
 export function previewBuyReserve(game: Game, p: number, amount: number): BuyReservePreview {

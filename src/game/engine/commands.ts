@@ -9,6 +9,7 @@ import { cancelDispute, investStability, respond, startDispute } from '../system
 import { releaseGuard, sendTransfer } from '../systems/mobility';
 import { buyReserve } from '../systems/economy';
 import { createTrade, removeTrade } from '../systems/trade';
+import { activatePower } from '../systems/powers';
 import { clamp, fail, ok, type Game, type Result } from './core';
 import { chooseStart } from './create';
 
@@ -31,7 +32,8 @@ export type Command =
   | { type: 'toggle_vision'; allianceId: string }
   | { type: 'ally_funds'; to: number; amount: number }
   | { type: 'auto_defense'; share: number }
-  | { type: 'buy_reserve'; amount: number };
+  | { type: 'buy_reserve'; amount: number }
+  | { type: 'power'; target?: number };
 
 const int = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.floor(x) : NaN);
 
@@ -96,6 +98,8 @@ export function applyCommand(game: Game, p: number, cmd: Command): Result {
       return sendAllyFunds(game, p, int(cmd.to), int(cmd.amount));
     case 'buy_reserve':
       return buyReserve(game, p, int(cmd.amount));
+    case 'power':
+      return activatePower(game, p, cmd.target === undefined ? -1 : int(cmd.target));
     case 'auto_defense':
       pl.autoDefense = clamp(Number(cmd.share) || 0, 0, 0.8);
       return ok();

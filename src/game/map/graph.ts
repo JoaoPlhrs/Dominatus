@@ -64,6 +64,10 @@ export interface GameMap {
   byId: Map<string, number>;
   /** unidades de mapa por segundo em terra */
   landUnitsPerS: number;
+  /** quantos territórios deste mapa valem por um "território-padrão" (≈ 240 por mapa).
+   *  No Mundo XL os territórios são estados pequenos: custos e bônus por
+   *  território são divididos por este fator para o império não desabar. */
+  unitScale: number;
 }
 
 function midpoint(pts: number[]): [number, number] {
@@ -156,6 +160,7 @@ export function buildGameMap(json: MapJSON): GameMap {
     outline: json.outline,
     territories,
     playable: territories.filter((t) => t.playable).map((t) => t.idx),
+    unitScale: Math.max(1, territories.filter((t) => t.playable).length / 240),
     sectors,
     sectorById,
     links,

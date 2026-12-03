@@ -25,8 +25,8 @@ import { geoEqualEarth, geoConicEqualArea } from 'd3-geo';
 import { topology } from 'topojson-server';
 import polylabel from 'polylabel';
 import { WORLD_GROUPS, COUNTRY_NAME_OVERRIDES, FAR_PART_NAMES, REGION_UNITS, NAME_TRANSLATIONS, ptBR } from './groups.mjs';
-import { MAP_CONFIGS } from './maps.config.mjs';
-import { archipelagoSource } from './archipelago.mjs';
+import { MAP_CONFIGS, MAP_ORDER } from './maps.config.mjs';
+import { FICTIONAL_SPECS, fictionalSource } from './archipelago.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -322,8 +322,8 @@ function selectFeatures(cfg, data) {
     p.ctx = !cfg.playable(p);
     const ov = cfg.countryOverrides?.[p.adm0];
     if (p.ctx) p.uk = `ctx:${p.adm0}`;
-    else if (!regional || ov?.groups === 'world') p.uk = p.group ? `${p.adm0}-${p.group}` : p.adm0;
-    else if (REGION_UNITS[p.adm0] && (REGION_UNITS[p.adm0][p.region] ?? REGION_UNITS[p.adm0]['*'])) {
+    else if (!(regional || cfg.admin1) || ov?.groups === 'world') p.uk = p.group ? `${p.adm0}-${p.group}` : p.adm0;
+    else if (!cfg.skipRegionUnits?.includes(p.adm0) && REGION_UNITS[p.adm0] && (REGION_UNITS[p.adm0][p.region] ?? REGION_UNITS[p.adm0]['*'])) {
       const rn = REGION_UNITS[p.adm0][p.region] ?? REGION_UNITS[p.adm0]['*'];
       p.uk = `${p.adm0}:R-${rn}`;
       p.name = rn;
@@ -477,7 +477,7 @@ function mergeUnit(units, from, into) {
 }
 
 function mergeSmallUnits(cfg, units) {
-  const regional = Boolean(cfg.bbox);
+  const regional = Boolean(cfg.bbox) || Boolean(cfg.admin1);
   if (regional) {
     // Agrupamento aglomerativo dentro de cada país até atingir o alvo de unidades.
     const byCountry = new Map();
@@ -827,8 +827,22 @@ async function buildMap(cfg, data) {
   const coastBB = coastPts.map((pts) => (pts.length ? bboxOfRings([pts]) : null));
   const projected = territories.map((t) => polysOf[t.i].map((rings) => rings.map((r) => r.map((c) => proj(c)))));
   const projBB = projected.map((ps) => bboxOfRings(ps.flatMap((r) => r)));
+  // grade de caixas: no Mundo XL são milhares de territórios por ponto testado
+  const GN = 96;
+  const gW = cfg.width / GN;
+  const grid = new Map();
+  projBB.forEach((b, i) => {
+    for (let gx = Math.floor(b[0] / gW); gx <= Math.floor(b[2] / gW); gx++) {
+      for (let gy = Math.floor(b[1] / gW); gy <= Math.floor(b[3] / gW); gy++) {
+        const k = gx * 4096 + gy;
+        (grid.get(k) || grid.set(k, []).get(k)).push(i);
+      }
+    }
+  });
   const landAtProjected = (pt, ignore) => {
-    for (let i = 0; i < projected.length; i++) {
+    const cell = grid.get(Math.floor(pt[0] / gW) * 4096 + Math.floor(pt[1] / gW));
+    if (!cell) return false;
+    for (const i of cell) {
       if (ignore.has(i)) continue;
       const b = projBB[i];
       if (pt[0] < b[0] || pt[0] > b[2] || pt[1] < b[1] || pt[1] > b[3]) continue;
@@ -989,26 +1003,32 @@ async function buildMap(cfg, data) {
 function chunk(flat) { const o = []; for (let i = 0; i < flat.length; i += 2) o.push([flat[i], flat[i + 1]]); return o; }
 
 async function main() {
-  const only = args.only;
-  const index = [];
-  const wantReal = MAP_CONFIGS.filter((c) => !only || c.id === only);
+  const only = args.only ? String(args.only).split(',') : null;
+  const want = (id) => !only || only.includes(id);
+  const indexFile = path.join(OUT, 'index.json');
+  const index = new Map();
+  if (only && fs.existsSync(indexFile)) for (const e of JSON.parse(fs.readFileSync(indexFile, 'utf8'))) index.set(e.id, e);
+  const entry = (m, cfg) => ({
+    id: m.id,
+    name: m.name,
+    blurb: m.blurb,
+    kind: cfg.kind || 'real',
+    territories: m.territories.filter((t) => t.playable).length,
+    victoryShare: m.victoryShare,
+    ...(cfg.big ? { big: true } : {}),
+  });
+  const wantReal = MAP_CONFIGS.filter((c) => want(c.id));
   if (wantReal.length) {
     const data = loadData();
-    for (const cfg of wantReal) {
-      const m = await buildMap(cfg, data);
-      index.push({ id: m.id, name: m.name, blurb: m.blurb, territories: m.territories.filter((t) => t.playable).length, victoryShare: m.victoryShare });
-    }
+    for (const cfg of wantReal) index.set(cfg.id, entry(await buildMap(cfg, data), cfg));
   }
-  if (!only || only === 'archipelago') {
-    const { cfg, data } = await archipelagoSource({ ms, topology });
-    const m = await buildMap(cfg, data);
-    index.push({ id: m.id, name: m.name, blurb: m.blurb, territories: m.territories.filter((t) => t.playable).length, victoryShare: m.victoryShare });
+  for (const spec of FICTIONAL_SPECS) {
+    if (!want(spec.cfg.id)) continue;
+    const { cfg, data } = await fictionalSource(spec, { ms, topology });
+    index.set(cfg.id, entry(await buildMap(cfg, data), cfg));
   }
-  if (!only) {
-    const order = ['world', 'europe', 'south-america', 'north-america', 'asia', 'africa', 'oceania', 'archipelago'];
-    index.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-    fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index, null, 2));
-  }
+  const list = [...index.values()].sort((a, b) => MAP_ORDER.indexOf(a.id) - MAP_ORDER.indexOf(b.id));
+  fs.writeFileSync(indexFile, JSON.stringify(list, null, 2));
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

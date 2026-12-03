@@ -5,6 +5,7 @@ import { clamp, countOwned, fmt, logEvent, ownedBy, playerName, territoryName, t
 import type { DisputeState } from '../state/types';
 import { attackerRemainder } from './disputes';
 import { guardCap, level } from './formulas';
+import { mod, plunder } from './powers';
 
 /** Troca o dono de um território depois de uma disputa vencida. */
 export function conquer(game: Game, t: number, newOwner: number, d: DisputeState | null): void {
@@ -18,7 +19,9 @@ export function conquer(game: Game, t: number, newOwner: number, d: DisputeState
   st.changedAtS = s.timeS;
   st.pop = Math.max(0.01, st.pop * (1 - RULES.population.conquestLoss * (1 - popShield)));
   st.infra = Math.max(0, st.infra - RULES.infrastructure.conquestLoss);
-  st.stability = RULES.stability.afterConquest;
+  st.stability = clamp(RULES.stability.afterConquest + mod(game, newOwner, 'afterConquest'), 0, 100);
+  const loot = newOwner >= 0 && prev >= 0 ? plunder(game, newOwner, t) : 0;
+  if (loot > 0) s.players[newOwner].treasury += loot;
   st.guard = 0;
   // construções perdem um nível; obras em andamento se perdem
   for (const [type, slot] of Object.entries(st.buildings)) {
@@ -48,10 +51,11 @@ export function conquer(game: Game, t: number, newOwner: number, d: DisputeState
   const how = d
     ? `${d.explain.join(' ')} Restaram ${fmt(attackerRemainder(d))} de força; ${fmt(st.guard)} ficaram como reserva local.`
     : '';
+  const lootText = loot > 0 ? ` Saque: +${fmt(loot)} de tesouro.` : '';
   logEvent(
     game,
     'dispute_won',
-    `${playerName(game, newOwner)} passou a controlar ${info.name}${prev >= 0 ? `, antes de ${playerName(game, prev)}` : ''}. ${how}`.trim(),
+    `${playerName(game, newOwner)} passou a controlar ${info.name}${prev >= 0 ? `, antes de ${playerName(game, prev)}` : ''}. ${how}${lootText}`.trim(),
     [newOwner, prev].filter((x) => x >= 0),
     t,
   );

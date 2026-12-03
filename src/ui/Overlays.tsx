@@ -1,8 +1,8 @@
 // Escolha do território inicial, fim de partida, pausa/ajustes e ajuda.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from '../app/store';
 import { RULES } from '../game/config/rules';
-import { checkStart, suggestStart } from '../game/engine/create';
+import { checkStart, suggestStart, waitingForStart } from '../game/engine/create';
 import { territoryIncome } from '../game/systems/formulas';
 import { scoreboard } from '../game/systems/victory';
 import { plural } from '../game/engine/core';
@@ -10,23 +10,50 @@ import { useGame, useTick } from './ctx';
 import { clock, n0, n1, pct, pop } from './format';
 import { Glyph, Swatch } from './Glyph';
 
+/** Segundos restantes da escolha simultânea (partida online). */
+function useSpawnClock(): number {
+  const { host } = useGame();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!host.online) return;
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [host]);
+  return host.online ? Math.max(0, Math.ceil((host.online.spawnEndsAt - now) / 1000)) : 0;
+}
+
 export function SpawnOverlay() {
   useTick();
-  const { game, ui, act, view } = useGame();
+  const { game, ui, act, view, host } = useGame();
   const sel = useStore(ui, (u) => u.selected);
+  const left = useSpawnClock();
   if (game.state.phase !== 'spawn') return null;
+  const me = game.state.players[game.state.human];
+  if (host.online && me && me.capital >= 0) {
+    const waiting = waitingForStart(game).map((i) => game.state.players[i].name);
+    return (
+      <div className="spawn placa" role="status" aria-live="polite">
+        <h2>Aguardando os outros jogadores</h2>
+        <p>Sua capital: {game.map.territories[me.capital].name}. {waiting.length ? `Ainda escolhendo: ${waiting.join(', ')}.` : 'Todos escolheram.'}</p>
+        <p className="sub">Quem não escolher em {left} s recebe um território sugerido. Os bots se posicionam em seguida.</p>
+      </div>
+    );
+  }
   const valid = sel >= 0 && !checkStart(game, sel);
   const info = valid ? game.map.territories[sel] : null;
   const st = valid ? game.state.terr[sel] : null;
   const pick = () => {
-    const t = suggestStart(game);
+    const t = suggestStart(game, host.online ? Math.random : undefined);
     ui.set({ selected: t });
     view.current?.focus(t);
   };
   return (
     <div className="spawn placa" role="dialog" aria-label="Escolha do território inicial">
       <h2>Escolha onde começar</h2>
-      <p>Clique num território do mapa. Ele será sua capital. Os rivais escolhem depois, longe de você.</p>
+      <p>
+        Clique num território do mapa. Ele será sua capital.{' '}
+        {host.online ? `Os outros jogadores escolhem ao mesmo tempo; os bots, depois. Restam ${left} s.` : 'Os rivais escolhem depois, longe de você.'}
+      </p>
       {info && st ? (
         <div className="spawn-info">
           <h3>{info.name}</h3>
@@ -96,8 +123,14 @@ export function EndOverlay() {
         <p className="sub">Pontos: participação em territórios (peso {RULES.victory.scoreWeights.territory}), renda ({RULES.victory.scoreWeights.economy}), população ({RULES.victory.scoreWeights.population}) e estabilidade ({RULES.victory.scoreWeights.stability}).</p>
         <div className="linha fim">
           {out ? <button className="btn" onClick={() => { setWatching(true); host.setPaused(false); }}>Continuar assistindo</button> : null}
-          <button className="btn" onClick={toMenu}>Voltar ao menu</button>
-          <button className="btn primario grande" onClick={newMatch}>Nova partida</button>
+          {host.online ? (
+            <button className="btn primario grande" onClick={toMenu}>Voltar ao menu</button>
+          ) : (
+            <>
+              <button className="btn" onClick={toMenu}>Voltar ao menu</button>
+              <button className="btn primario grande" onClick={newMatch}>Nova partida</button>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -120,6 +153,7 @@ export function PauseMenu() {
           <h2>Partida em {game.map.name}</h2>
           <button className="btn icon fechar" onClick={() => ui.set({ panel: 'none' })} aria-label="Fechar (Esc)"><Glyph id="fechar" size={12} /></button>
         </div>
+        {host.online ? <p className="sub">Partida online na sala {host.online.code}: o jogo continua correndo enquanto este menu está aberto.</p> : null}
         <div className="linha">
           <button className="btn primario" onClick={() => { host.setPaused(false); ui.set({ panel: 'none' }); }}>Continuar</button>
           <button className="btn" onClick={() => ui.set({ panel: 'help' })}>Como jogar</button>
@@ -137,7 +171,15 @@ export function PauseMenu() {
         <p className="sub">Atalhos: Espaço pausa; 1, 2, 3 mudam a velocidade; setas movem o mapa; + e − dão zoom; H volta à capital; 0 mostra o mapa inteiro; D abre a diplomacia; C a crônica; / busca; Esc fecha.</p>
         {confirm ? (
           <div className="confirmar" role="alertdialog">
-            <p>{confirm === 'menu' ? 'Sair desta partida e voltar ao menu? O progresso desta partida se perde.' : 'Começar uma nova partida com as mesmas opções? O progresso desta partida se perde.'}</p>
+            <p>
+              {confirm === 'nova'
+                ? 'Começar uma nova partida com as mesmas opções? O progresso desta partida se perde.'
+                : host.online?.role === 'host'
+                  ? 'Você é o anfitrião: sair encerra a partida para todos os jogadores.'
+                  : host.online
+                    ? 'Sair da partida online? Um bot assume a sua facção.'
+                    : 'Sair desta partida e voltar ao menu? O progresso desta partida se perde.'}
+            </p>
             <div className="linha">
               <button className="btn" onClick={() => setConfirm(null)}>Ficar</button>
               <button className="btn perigo" onClick={confirm === 'menu' ? toMenu : newMatch}>{confirm === 'menu' ? 'Sair' : 'Recomeçar'}</button>
@@ -145,10 +187,30 @@ export function PauseMenu() {
           </div>
         ) : (
           <div className="linha">
-            <button className="btn" onClick={() => setConfirm('nova')}>Recomeçar</button>
+            {host.online ? null : <button className="btn" onClick={() => setConfirm('nova')}>Recomeçar</button>}
             <button className="btn perigo" onClick={() => setConfirm('menu')}>Sair para o menu</button>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** A conexão com o anfitrião caiu (ou ele encerrou). */
+export function LostOverlay() {
+  useTick();
+  const { host, toMenu, game } = useGame();
+  const lost = host.online?.lost;
+  if (!lost || game.state.phase === 'ended') return null;
+  return (
+    <div className="veu" role="alertdialog" aria-modal="true" aria-label="Conexão perdida">
+      <div className="janela-menu placa">
+        <h2>Partida interrompida</h2>
+        <p>{lost}</p>
+        <p className="sub">Partidas online rodam no navegador de quem criou a sala; quando ele sai ou perde a conexão, a partida acaba para os outros.</p>
+        <div className="linha">
+          <button className="btn primario" onClick={toMenu}>Voltar ao menu</button>
+        </div>
       </div>
     </div>
   );
@@ -179,6 +241,14 @@ export function HelpContent() {
       <section>
         <h3>Diplomacia</h3>
         <p>Alianças abrem passagem e impedem disputas entre os aliados. Tratados de não agressão têm prazo. Romper uma aliança custa reputação e abre uma janela sem disputas.</p>
+      </section>
+      <section>
+        <h3>Online</h3>
+        <p>Jogue com qualquer pessoa que esteja procurando partida no mesmo modo, ou crie uma sala privada e passe o código de 6 dígitos para seus amigos. Os lugares vazios ficam com bots. Online, o jogo não pausa e corre sempre na velocidade normal.</p>
+      </section>
+      <section>
+        <h3>Ascensão</h3>
+        <p>Modo só online. Antes da partida, cada jogador recebe três cartas de potência, sorteadas entre dezesseis, e escolhe uma: um estilo de governo com vantagens, custos e uma mecânica própria. Algumas cartas têm um decreto que você aciona na barra da potência, no alto da coluna da direita; outras mudam regras o tempo todo.</p>
       </section>
     </div>
   );

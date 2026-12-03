@@ -7,6 +7,7 @@ import { dec, fail, fmt, isAlly, logEvent, nextId, ok, playerName, territoryName
 import type { TradeRouteState } from '../state/types';
 import { level } from './formulas';
 import { passableFor, planTravel, type TravelPlan } from './mobility';
+import { mod } from './powers';
 
 export function isEntrepot(game: Game, t: number): boolean {
   const st = game.state.terr[t];
@@ -19,7 +20,8 @@ export function tradeSlots(game: Game, p: number): number {
     const st = game.state.terr[t];
     if (st.owner === p) n += effectAt(BUILDINGS.commercial_hub.effects.tradeSlots, level(st, 'commercial_hub'));
   }
-  return Math.min(RULES.trade.maxPerPlayer, n);
+  const extra = mod(game, p, 'tradeSlots');
+  return Math.max(0, Math.min(RULES.trade.maxPerPlayer + Math.max(0, extra), n + extra));
 }
 
 export function routesOf(game: Game, p: number): TradeRouteState[] {

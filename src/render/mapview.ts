@@ -71,6 +71,10 @@ export class MapView {
   // geometria
   private paths: Path2D[] = [];
   private landAll: Path2D | null = null;
+  /** só a costa (bordas que nenhum outro território compartilha) */
+  private coast: Path2D | null = null;
+  /** todas as bordas, cada trecho uma única vez (costa + limites internos) */
+  private edges: Path2D | null = null;
   /** contorno da projeção: o "painel" do mosaico */
   private panel: Path2D | null = null;
   private grid: number[][] = [];
@@ -170,6 +174,13 @@ export class MapView {
     const all = new Path2D();
     for (const p of this.paths) all.addPath(p);
     this.landAll = all;
+    const { coast, inner } = splitEdges(map.territories.map((t) => t.rings));
+    this.coast = coast;
+    const edges = new Path2D();
+    edges.addPath(coast);
+    edges.addPath(inner);
+    this.edges = edges;
+    this.gridN = map.playable.length > 600 ? 128 : 48;
     const ol = map.outline;
     if (ol && ol.length >= 6) {
       const pp = new Path2D();
@@ -719,11 +730,11 @@ export class MapView {
       g.fill(this.landAll, 'nonzero');
     }
     // 6) contornos: limites internos finos, fronteiras entre donos fortes
-    if (this.landAll) {
+    if (this.edges) {
       g.lineJoin = 'round';
       g.strokeStyle = 'rgba(22, 16, 11, 0.55)';
       g.lineWidth = 0.9 * px;
-      g.stroke(this.landAll);
+      g.stroke(this.edges);
     }
     if (this.frontier) {
       g.strokeStyle = 'rgba(14, 10, 7, 0.9)';
@@ -756,7 +767,7 @@ export class MapView {
     } else g.fillStyle = '#18454D';
     g.fill(panel);
     // fileiras de tesselas acompanhando a costa (andamento)
-    if (this.landAll) {
+    if (this.coast) {
       g.save();
       g.clip(panel);
       g.lineJoin = 'round';
@@ -766,12 +777,12 @@ export class MapView {
         g.lineWidth = T * 2 * k * 1.05;
         g.strokeStyle = k % 2 ? '#2A6E72' : '#1A4D55';
         if (!lowQuality) g.setLineDash([T * 0.82, T * 0.18]);
-        g.stroke(this.landAll);
+        g.stroke(this.coast!);
       }
       g.setLineDash([]);
       g.lineWidth = T * 0.5;
       g.strokeStyle = '#4F9B95';
-      g.stroke(this.landAll);
+      g.stroke(this.coast!);
       g.restore();
     }
     // faixa de tesselas em volta do painel: fileiras que seguem o contorno,
@@ -1279,4 +1290,69 @@ function distSeg(px: number, py: number, x1: number, y1: number, x2: number, y2:
   const L = dx * dx + dy * dy;
   const t = L ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / L)) : 0;
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+/** Separa as bordas dos polígonos em costa (trecho usado por um só
+ *  território) e limites internos (usado por dois), cada trecho uma vez, e
+ *  emenda os segmentos em linhas contínuas para o tracejado não reiniciar. */
+function splitEdges(polys: number[][][]): { coast: Path2D; inner: Path2D } {
+  const seen = new Map<string, number>();
+  const segs: number[] = []; // x1,y1,x2,y2
+  for (const rings of polys) {
+    for (const r of rings) {
+      const n = r.length / 2;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const x1 = r[2 * i], y1 = r[2 * i + 1], x2 = r[2 * j], y2 = r[2 * j + 1];
+        if (x1 === x2 && y1 === y2) continue;
+        const k = x1 < x2 || (x1 === x2 && y1 < y2) ? `${x1},${y1},${x2},${y2}` : `${x2},${y2},${x1},${y1}`;
+        const prev = seen.get(k);
+        if (prev === undefined) { seen.set(k, segs.length); segs.push(x1, y1, x2, y2); }
+        else seen.set(k, -1 - prev); // compartilhado
+      }
+    }
+  }
+  const coastIdx: number[] = [], innerIdx: number[] = [];
+  for (const v of seen.values()) { if (v >= 0) coastIdx.push(v); else innerIdx.push(-1 - v); }
+  return { coast: chain(segs, coastIdx), inner: chain(segs, innerIdx) };
+}
+
+function chain(segs: number[], idx: number[]): Path2D {
+  const path = new Path2D();
+  const at = new Map<string, number[]>();
+  const key = (x: number, y: number) => `${x},${y}`;
+  for (const s of idx) {
+    for (const e of [0, 2]) {
+      const k = key(segs[s + e], segs[s + e + 1]);
+      const l = at.get(k);
+      if (l) l.push(s); else at.set(k, [s]);
+    }
+  }
+  const used = new Set<number>();
+  const next = (x: number, y: number): [number, number] | null => {
+    const l = at.get(key(x, y));
+    if (!l) return null;
+    for (const s of l) {
+      if (used.has(s)) continue;
+      used.add(s);
+      return segs[s] === x && segs[s + 1] === y ? [segs[s + 2], segs[s + 3]] : [segs[s], segs[s + 1]];
+    }
+    return null;
+  };
+  for (const s of idx) {
+    if (used.has(s)) continue;
+    used.add(s);
+    const fwd: number[] = [segs[s + 2], segs[s + 3]];
+    for (let p = next(segs[s + 2], segs[s + 3]); p; p = next(p[0], p[1])) fwd.push(p[0], p[1]);
+    const back: number[] = [];
+    for (let p = next(segs[s], segs[s + 1]); p; p = next(p[0], p[1])) back.push(p[0], p[1]);
+    // começa pela ponta de trás
+    let x0 = segs[s], y0 = segs[s + 1];
+    if (back.length) { x0 = back[back.length - 2]; y0 = back[back.length - 1]; }
+    path.moveTo(x0, y0);
+    for (let i = back.length - 4; i >= 0; i -= 2) path.lineTo(back[i], back[i + 1]);
+    if (back.length) path.lineTo(segs[s], segs[s + 1]);
+    for (let i = 0; i < fwd.length; i += 2) path.lineTo(fwd[i], fwd[i + 1]);
+  }
+  return path;
 }

@@ -11,13 +11,15 @@ import { otherSide, type Sector } from '../map/graph';
 import { previewBuild } from '../systems/construction';
 import { maxAllies } from '../systems/diplomacy';
 import {
-  activeDisputesOf, attackMultiplier, defenseMultiplier, disputeOn, frontSectors, previewDispute, sectorUsable,
+  activeDisputesOf, attackMultiplier, maxActiveDisputes, defenseMultiplier, disputeOn, frontSectors, previewDispute, sectorUsable,
 } from '../systems/disputes';
 import { guardCap, level, localResistance, reserveInfo } from '../systems/formulas';
 import { buyReserveCost } from '../systems/economy';
 import { previewTransfer } from '../systems/mobility';
 import { isEntrepot, previewTrade, routesOf, tradeSlots } from '../systems/trade';
 import { canSee } from '../systems/visibility';
+import { POWERS } from '../config/powers';
+import { botPowerTarget } from '../systems/powers';
 
 interface Option {
   score: number;
@@ -50,12 +52,21 @@ function run(game: Game, p: number, o: Option): boolean {
   return r.ok;
 }
 
+function tryDecree(game: Game, p: number): void {
+  const target = botPowerTarget(game, p);
+  if (target === null) return;
+  const pw = game.state.players[p].power!;
+  const name = POWERS[pw.id].mechanic.name;
+  run(game, p, { score: 1, kind: 'power', cmd: { type: 'power', target }, why: `${name}${target >= 0 && POWERS[pw.id].mechanic.target !== 'rival' ? ` em ${territoryName(game, target)}` : ''}: decreto pronto e útil agora.` });
+}
+
 function think(game: Game, p: number): void {
   const pl = game.state.players[p];
   const prof = BOT_PROFILES[pl.profile ?? 'competitivo'];
   const diff = DIFFICULTY[pl.difficulty ?? 'normal'];
   answerProposals(game, p, prof);
   manageDisputes(game, p, prof, diff);
+  tryDecree(game, p);
   let budget = diff.actions;
   const tried = new Set<string>();
   while (budget > 0) {
@@ -196,7 +207,7 @@ function manageDisputes(game: Game, p: number, prof: BotProfile, diff: Difficult
 function expandOption(game: Game, p: number, prof: BotProfile, diff: DifficultyRule): Option | null {
   const s = game.state;
   const pl = s.players[p];
-  if (activeDisputesOf(game, p).length >= RULES.dispute.maxActivePerPlayer) return null;
+  if (activeDisputesOf(game, p).length >= maxActiveDisputes(game)) return null;
   const avail = pl.reserve * prof.commitShare;
   if (avail < RULES.dispute.minCommit) return null;
   const own = ownedBy(game, p);
@@ -230,7 +241,7 @@ function expandOption(game: Game, p: number, prof: BotProfile, diff: DifficultyR
       const need = Math.max(RULES.dispute.minCommit, raw * bestK * R * margin);
       if (need > avail) continue;
       const info = game.map.territories[v];
-      let value = (RULES.economy.baseIncome + RULES.economy.popIncomeK * Math.pow(st.pop, 0.6)) * info.econIndex;
+      let value = (RULES.economy.baseIncome / game.map.unitScale + RULES.economy.popIncomeK * Math.pow(st.pop, 0.6)) * info.econIndex;
       const ownN = game.map.links[v].filter((x) => s.terr[x.to].owner === p).length;
       value *= 1 + 0.15 * Math.min(4, ownN);
       if (o >= 0) value *= (0.5 + prof.aggression) * (st.capital ? 1.4 : 1);
@@ -477,7 +488,7 @@ function diplomacyOption(game: Game, p: number, prof: BotProfile): Option | null
   const busy = new Set(s.proposals.filter((x) => x.kind === 'alliance' || x.kind === 'nap').map((x) => x.to));
   const candidates = [...near].filter((o) => !s.players[o].eliminated && relation(s, p, o) === 'neutral' && !busy.has(o));
   if (!candidates.length) return null;
-  if (alliesOf(s, p).length < maxAllies(game)) {
+  if (alliesOf(s, p).length < maxAllies(game, p)) {
     const pick = candidates
       .filter((o) => s.players[o].reputation > -40 && countOwned(game, o) / game.map.playable.length < goal * 0.5)
       .sort((a, b) => countOwned(game, a) - countOwned(game, b))[0];

@@ -6,7 +6,8 @@ export type GlyphId =
   | 'tesouro' | 'reserva' | 'populacao' | 'estabilidade' | 'infra' | 'territorio' | 'tempo'
   | 'urban_center' | 'land_base' | 'air_base' | 'naval_base' | 'city_defense' | 'commercial_hub'
   | 'capital' | 'disputa' | 'alianca' | 'diplomacia' | 'rota' | 'busca' | 'casa' | 'pausa' | 'play'
-  | 'cronica' | 'ajustes' | 'fechar' | 'aviso' | 'olho' | 'tregua' | 'seta';
+  | 'cronica' | 'ajustes' | 'fechar' | 'aviso' | 'olho' | 'tregua' | 'seta'
+  | 'abaixo' | 'mundo' | 'chave' | 'coroa' | 'decreto' | 'pessoa';
 
 // "#" = tessela cheia, "+" = tessela de realce (segunda cor), "." = vazio
 const G: Record<GlyphId, string[]> = {
@@ -39,6 +40,12 @@ const G: Record<GlyphId, string[]> = {
   olho: ['.......', '..###..', '.#...#.', '#..+..#', '.#...#.', '..###..', '.......'],
   tregua: ['#......', '###....', '#####..', '#######', '#......', '#......', '#......'],
   seta: ['...#...', '...##..', '#######', '#######', '...##..', '...#...', '.......'],
+  abaixo: ['.......', '#.....#', '##...##', '.##.##.', '..###..', '...#...', '.......'],
+  mundo: ['..###..', '.#+#+#.', '#+#+#+#', '#######', '#+#+#+#', '.#+#+#.', '..###..'],
+  chave: ['.###...', '#...#..', '#.+.#..', '.###...', '..#....', '..###..', '..#.#..'],
+  coroa: ['.......', '#..#..#', '##.#.##', '#######', '#+#+#+#', '#######', '.......'],
+  decreto: ['.#####.', '#.....#', '.#+++#.', '.#...#.', '.#+++#.', '#.....#', '.#####.'],
+  pessoa: ['..###..', '..###..', '...#...', '.#####.', '#.###.#', '..#.#..', '..#.#..'],
 };
 
 export function glyphCells(id: GlyphId): Array<[number, number, 0 | 1]> {

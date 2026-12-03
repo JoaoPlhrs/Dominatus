@@ -1,6 +1,6 @@
 // Contexto compartilhado pela interface da partida.
 import { createContext, useContext, useSyncExternalStore } from 'react';
-import type { LocalHost } from '../app/host';
+import type { GameHost } from '../app/host';
 import type { Prefs, Store } from '../app/store';
 import type { Command } from '../game/engine/commands';
 import type { Game, Result } from '../game/engine/core';
@@ -49,7 +49,7 @@ export const initialUI: UIState = {
 };
 
 export interface GameCtx {
-  host: LocalHost;
+  host: GameHost;
   game: Game;
   view: { current: MapView | null };
   ui: Store<UIState>;

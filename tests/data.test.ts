@@ -15,8 +15,15 @@ import { controlledGame, realMap } from './fixtures';
 const index = JSON.parse(readFileSync(resolve('public/maps/index.json'), 'utf8')) as MapIndexEntry[];
 
 describe('mapas gerados', () => {
-  it('o índice lista os oito mapas, com o mapa-múndi primeiro', () => {
-    expect(index.map((m) => m.id)).toEqual(['world', 'europe', 'south-america', 'north-america', 'asia', 'africa', 'oceania', 'archipelago']);
+  it('o índice lista os treze mapas, com os mapas-múndi primeiro e três fictícios', () => {
+    expect(index.map((m) => m.id)).toEqual([
+      'world', 'world-xl', 'europe', 'south-america', 'north-america', 'asia', 'africa', 'oceania',
+      'middle-east', 'southeast-asia', 'archipelago', 'inner-sea', 'pangaea',
+    ]);
+    expect(index.filter((m) => m.kind === 'fictional').map((m) => m.id)).toEqual(['archipelago', 'inner-sea', 'pangaea']);
+    const xl = index.find((m) => m.id === 'world-xl')!;
+    expect(xl.big).toBe(true);
+    expect(xl.territories).toBeGreaterThan(1500);
   });
 
   for (const entry of index) {
@@ -24,7 +31,7 @@ describe('mapas gerados', () => {
       const map = realMap(entry.id);
       expect(map.playable.length).toBe(entry.territories);
       expect(map.victoryShare).toBe(entry.victoryShare);
-      expect(map.victoryShare).toBeGreaterThanOrEqual(0.35);
+      expect(map.victoryShare).toBeGreaterThanOrEqual(map.playable.length > 1000 ? 0.25 : 0.35);
       expect(map.victoryShare).toBeLessThanOrEqual(0.8);
       for (const t of map.playable) {
         const info = map.territories[t];

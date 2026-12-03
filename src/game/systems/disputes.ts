@@ -14,6 +14,7 @@ import type { DisputeState, TransferState } from '../state/types';
 import { guardCap, level, localResistance, neutralGuard, reserveInfo } from './formulas';
 import { createTransfer, mobilizationPoints, planTravel, type TravelPlan } from './mobility';
 import { canSee } from './visibility';
+import { powerAttackMult, powerDefenseMult, powerPrep } from './powers';
 
 export type Risk = 'baixo' | 'medio' | 'alto';
 
@@ -49,6 +50,12 @@ export function launchCost(commit: number): number {
   return Math.round(RULES.dispute.launchCostBase + RULES.dispute.launchCostK * commit);
 }
 
+/** Disputas simultâneas por facção; mapas com muitos territórios pequenos permitem mais. */
+export function maxActiveDisputes(game: Game): number {
+  const u = game.map.unitScale;
+  return RULES.dispute.maxActivePerPlayer + (u >= 4 ? 2 : u >= 2 ? 1 : 0);
+}
+
 export function activeDisputesOf(game: Game, p: number): DisputeState[] {
   return game.state.disputes.filter((d) => d.attacker === p && (d.status === 'preparing' || d.status === 'active'));
 }
@@ -77,7 +84,7 @@ export function sectorUsable(game: Game, p: number, sec: Sector, target: number)
 
 export function defenseMultiplier(game: Game, target: number, sec: Sector): number {
   const st = game.state.terr[target];
-  return TERRAIN[sec.terrain].defense * (1 + effectAt(BUILDINGS.city_defense.effects.defense, level(st, 'city_defense')));
+  return TERRAIN[sec.terrain].defense * (1 + effectAt(BUILDINGS.city_defense.effects.defense, level(st, 'city_defense'))) * powerDefenseMult(game, target);
 }
 
 export function attackMultiplier(game: Game, p: number, from: number, sec: Sector, readiness?: number): number {
@@ -85,7 +92,7 @@ export function attackMultiplier(game: Game, p: number, from: number, sec: Secto
   const conn = effectAt(BUILDINGS.land_base.effects.connection, level(st, 'land_base'));
   const long = sec.kind === 'land' && sec.km >= RULES.dispute.longFrontKm ? RULES.dispute.longFrontBonus : 0;
   const r = readiness ?? game.state.players[p].readiness;
-  return r * (1 + conn + long);
+  return r * (1 + conn + long) * powerAttackMult(game, p, otherSide(sec, from), sec);
 }
 
 /** Resistência bruta (sem multiplicadores) de um território agora. */
@@ -118,7 +125,7 @@ export function previewDispute(game: Game, p: number, target: number, sectorId: 
   if (bad) return { ...blank, reason: bad };
   const from = otherSide(sec, target);
   if (disputeOn(game, target)) return { ...blank, from, reason: 'Este território já está em disputa.' };
-  if (activeDisputesOf(game, p).length >= RULES.dispute.maxActivePerPlayer) return { ...blank, from, reason: `Limite de ${RULES.dispute.maxActivePerPlayer} disputas simultâneas.` };
+  if (activeDisputesOf(game, p).length >= maxActiveDisputes(game)) return { ...blank, from, reason: `Limite de ${maxActiveDisputes(game)} disputas simultâneas.` };
   const cd = pl.failCooldown[target] ?? 0;
   if (s.timeS < cd) return { ...blank, from, reason: `Recarga: aguarde ${Math.ceil(cd - s.timeS)} s para tentar de novo.` };
 
@@ -126,7 +133,7 @@ export function previewDispute(game: Game, p: number, target: number, sectorId: 
   const plan = planTravel(game, p, mobilizationPoints(game, p), from, { allowAir: true });
   const fi = game.map.territories[from];
   const cross = (Math.hypot(sec.mx - fi.lx, sec.my - fi.ly) / game.map.landUnitsPerS) * TERRAIN[sec.terrain].travel;
-  const prepS = plan ? Math.max(RULES.mobility.minPrepS, plan.seconds + cross) : 0;
+  const prepS = plan ? Math.max(RULES.mobility.minPrepS, powerPrep(game, p, target, sec, plan.seconds + cross)) : 0;
 
   const attackMult = attackMultiplier(game, p, from, sec);
   const defenseMult = defenseMultiplier(game, target, sec);
@@ -277,6 +284,8 @@ function activate(game: Game, d: DisputeState): void {
   const sec = game.map.sectorById.get(d.sectorId)!;
   const raw = rawDefense(game, d.target);
   d.defenseParts = { local: raw.local, guard: raw.guard, response: d.defenseIn };
+  // a defesa vale como está agora (lei marcial, estabilidade, alianças)
+  d.defenseMult = defenseMultiplier(game, d.target, sec);
   // a reserva local passa a fazer parte da disputa
   s.terr[d.target].guard = 0;
   d.attack0 = d.attackIn * d.attackMult;

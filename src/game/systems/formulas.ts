@@ -5,6 +5,7 @@ import { BUILDINGS, BUILDING_LIMITS, effectAt, type BuildingType } from '../conf
 import { RULES } from '../config/rules';
 import type { Game } from '../engine/core';
 import type { TerritoryState } from '../state/types';
+import { incomeMult, mod, regenMult } from './powers';
 
 export function level(t: TerritoryState, type: BuildingType): number {
   return t.buildings[type]?.level ?? 0;
@@ -25,6 +26,8 @@ export interface IncomeParts {
   stability: number;
   infra: number;
   buildings: number;
+  /** cartas de potência e efeitos temporários */
+  power: number;
   total: number;
 }
 
@@ -33,7 +36,7 @@ export function territoryIncome(game: Game, t: number): IncomeParts {
   const e = RULES.economy;
   const info = game.map.territories[t];
   const st = game.state.terr[t];
-  const base = e.baseIncome;
+  const base = e.baseIncome / game.map.unitScale;
   const pop = e.popIncomeK * Math.pow(Math.max(0, st.pop), e.popIncomeExp);
   const econ = info.econIndex;
   const stability = e.stabilityFloor + ((1 - e.stabilityFloor) * st.stability) / 100;
@@ -42,13 +45,14 @@ export function territoryIncome(game: Game, t: number): IncomeParts {
     1 +
     effectAt(BUILDINGS.urban_center.effects.income, level(st, 'urban_center')) +
     effectAt(BUILDINGS.commercial_hub.effects.income, level(st, 'commercial_hub'));
-  const total = (base + pop) * econ * stability * infra * buildings;
-  return { base, pop, econ, stability, infra, buildings, total };
+  const power = incomeMult(game, t);
+  const total = (base + pop) * econ * stability * infra * buildings * power;
+  return { base, pop, econ, stability, infra, buildings, power, total };
 }
 
-export function adminCost(n: number): number {
+export function adminCost(n: number, unitScale = 1): number {
   const e = RULES.economy;
-  const m = Math.max(0, n - e.adminFree);
+  const m = Math.max(0, n / unitScale - e.adminFree);
   return e.adminK * Math.pow(m, e.adminExp);
 }
 
@@ -97,14 +101,15 @@ export function reserveInfo(game: Game, p: number): ReserveInfo {
     const st = s.terr[t];
     if (st.owner !== p) continue;
     const sq = Math.sqrt(Math.max(0, st.pop));
-    cap += r.capPerTerritory + r.capPopK * sq;
-    regen += (r.regenPerTerritory + r.regenPopK * sq) * (0.4 + (0.6 * st.stability) / 100);
+    cap += r.capPerTerritory / game.map.unitScale + r.capPopK * sq;
+    regen += (r.regenPerTerritory / game.map.unitScale + r.regenPopK * sq) * (0.4 + (0.6 * st.stability) / 100);
     const lb = level(st, 'land_base');
     cap += effectAt(BUILDINGS.land_base.effects.reserveCap, lb);
     regenBonus += effectAt(BUILDINGS.land_base.effects.reserveRegen, lb);
     stationed += st.guard;
   }
-  regen *= 1 + Math.min(1.2, regenBonus);
+  regen *= (1 + Math.min(1.2, regenBonus)) * regenMult(game, p);
+  cap *= mod(game, p, 'reserveCap');
   const total = s.players[p].reserve + stationed;
   return { cap, regen, stationed, total };
 }
@@ -122,7 +127,7 @@ export function buildCost(game: Game, p: number, type: BuildingType, toLevel: nu
   const base = BUILDINGS[type].levels[toLevel - 1].cost;
   // a própria construção sendo melhorada não conta como "repetição"
   const repeat = toLevel > 1 ? Math.max(0, same - 1) : same;
-  return Math.round(base * (1 + BUILDING_LIMITS.repeatCostStep * repeat));
+  return Math.round(base * (1 + BUILDING_LIMITS.repeatCostStep * repeat) * mod(game, p, 'buildCost'));
 }
 
 export function readinessRegen(game: Game, p: number): number {
@@ -136,9 +141,9 @@ export function readinessRegen(game: Game, p: number): number {
 }
 
 /** Penalidade de sobre-extensão no alvo de estabilidade, pelo número de territórios. */
-export function sizePenalty(n: number): number {
+export function sizePenalty(n: number, unitScale = 1): number {
   const S = RULES.stability;
-  return Math.min(S.sizePenaltyMax, Math.max(0, n - S.sizeFree) * S.sizePenaltyPerTerritory);
+  return Math.min(S.sizePenaltyMax, Math.max(0, n / unitScale - S.sizeFree) * S.sizePenaltyPerTerritory);
 }
 
 export function stabilityTarget(game: Game, t: number, ownedCount?: number): number {
@@ -146,5 +151,6 @@ export function stabilityTarget(game: Game, t: number, ownedCount?: number): num
   if (st.owner < 0) return RULES.stability.targetNeutral;
   let n = ownedCount;
   if (n === undefined) { n = 0; for (const x of game.map.playable) if (game.state.terr[x].owner === st.owner) n++; }
-  return RULES.stability.target + (st.capital ? RULES.stability.capitalBonus : 0) - sizePenalty(n);
+  return RULES.stability.target + (st.capital ? RULES.stability.capitalBonus : 0) + mod(game, st.owner, 'stabilityTarget')
+    - sizePenalty(n, game.map.unitScale) * mod(game, st.owner, 'sizePenalty');
 }

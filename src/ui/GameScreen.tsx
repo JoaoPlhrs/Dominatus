@@ -1,6 +1,6 @@
 // Tela da partida: o mapa ocupa tudo; painéis flutuam por cima.
 import { useEffect, useMemo, useRef } from 'react';
-import type { LocalHost } from '../app/host';
+import type { GameHost } from '../app/host';
 import { createStore, useStore, type Prefs, type Store } from '../app/store';
 import { play } from '../audio/sfx';
 import { FACTION_STYLES } from '../game/config/factions';
@@ -9,7 +9,8 @@ import { previewTrade } from '../game/systems/trade';
 import { MapView } from '../render/mapview';
 import { Ctx, initialUI, type GameCtx, type Toast, type UIState } from './ctx';
 import { Diplomacy } from './Diplomacy';
-import { EndOverlay, HelpOverlay, Legend, PauseMenu, SpawnOverlay } from './Overlays';
+import { EndOverlay, HelpOverlay, Legend, LostOverlay, PauseMenu, SpawnOverlay } from './Overlays';
+import { PowerBar } from './Powers';
 import { SidePanel } from './SidePanel';
 import { TerritoryPanel } from './TerritoryPanel';
 import { TopBar } from './TopBar';
@@ -17,7 +18,7 @@ import { Chronicle, HoverCard, Minimap, Toasts } from './Widgets';
 import { n1 } from './format';
 
 interface Props {
-  host: LocalHost;
+  host: GameHost;
   prefs: Store<Prefs>;
   onNewMatch: () => void;
   onMenu: () => void;
@@ -58,6 +59,12 @@ export function GameScreen({ host, prefs, onNewMatch, onMenu }: Props) {
       toMenu: onMenu,
     };
   }, [host, game, ui, prefs, onNewMatch, onMenu]);
+
+  // recusas que o anfitrião manda depois (ex.: alguém agiu antes)
+  useEffect(() => {
+    host.onNotice = (text) => { ctx.toast(text, 'bad'); play('error'); };
+    return () => { host.onNotice = null; };
+  }, [host, ctx]);
 
   // renderizador
   useEffect(() => {
@@ -234,6 +241,7 @@ export function GameScreen({ host, prefs, onNewMatch, onMenu }: Props) {
         <TopBar />
         <TerritoryPanel />
         <div className="coluna-dir">
+          <PowerBar />
           <SidePanel />
           <Toasts />
           <Minimap />
@@ -253,6 +261,7 @@ export function GameScreen({ host, prefs, onNewMatch, onMenu }: Props) {
         <EndOverlay />
         <PauseMenu />
         <HelpOverlay />
+        <LostOverlay />
       </div>
     </Ctx.Provider>
   );

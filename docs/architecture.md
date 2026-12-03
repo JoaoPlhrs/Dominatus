@@ -6,17 +6,22 @@
 | --- | --- | --- |
 | Linguagem | TypeScript (estrito) | O mesmo código do motor pode rodar no navegador, em testes, na simulação e num servidor Node |
 | Interface | React 19 | Painéis, formulários e listas; nada do mapa passa pelo DOM |
-| Mapa | Canvas 2D | Até ~240 territórios com polígonos simplificados. `Path2D` em unidades de mapa, camadas em cache e um índice espacial dão de 3 a 10 ms por quadro, sem um elemento DOM por região |
+| Mapa | Canvas 2D | De 35 a 1.828 territórios (Mundo XL) com polígonos simplificados. `Path2D` em unidades de mapa, camadas em cache e um índice espacial dão de 3 a 10 ms por quadro, sem um elemento DOM por região |
 | Build | Vite 8 com `base: './'` | Todos os caminhos ficam relativos: a mesma pasta `dist/` funciona num servidor, numa subpasta ou como Artifact |
 | Testes | Vitest | Rodam o motor sem navegador |
 | Lint | ESLint 10 + typescript-eslint + regras de hooks do React | |
 | Mapas | mapshaper, d3-geo, topojson, polylabel (só no script de geração) | Nada disso vai para o jogo; o jogo lê JSON pronto |
+| Rede | Trystero 0.27 (WebRTC, sinalização por relés Nostr públicos) | Sem servidor próprio: o site continua estático. Carregado só quando se abre o online (chunk de ~150 KB, 53 KB comprimido) |
 
 **Por que não WebGL (MapLibre, PixiJS)?** A especificação pedia avaliar.
-Com os mapas deste protótipo (35 a 237 territórios jogáveis), o Canvas 2D
-dá conta com folga e mantém o renderizador simples: um arquivo, sem shaders,
-com textura de mosaico feita em `CanvasPattern`. Se os mapas crescerem para
-milhares de regiões, a troca é localizada: só `src/render/mapview.ts` desenha.
+Com os mapas deste protótipo, o Canvas 2D dá conta e mantém o renderizador
+simples: um arquivo, sem shaders, com textura de mosaico feita em
+`CanvasPattern`. Para o Mundo XL (1.828 territórios), o que pesava era
+desenhar cada borda duas vezes e o índice espacial grosso; agora as bordas
+são separadas uma única vez ao carregar o mapa em costa e limites internos
+(cada trecho desenhado uma vez), e o índice espacial usa uma grade de 128 × 128
+em mapas com mais de 600 territórios. Se um dia for preciso mais, a troca é
+localizada: só `src/render/mapview.ts` desenha.
 
 ## Pastas
 
@@ -31,6 +36,8 @@ src/
                         diplomacia, território, visibilidade, vitória, fórmulas
     bots/               cérebro dos bots
   app/                  host local (relógio, velocidade, pausa), carga de mapas, preferências
+  net/                  online: transporte (Trystero ou BroadcastChannel), sessão
+                        (salas, código, procura, cartas), anfitrião e cliente, diferenças de estado
   render/               desenho do mapa (mapview), texturas de mosaico, glifos
   ui/                   telas e painéis em React
   audio/                efeitos sonoros sintetizados (Web Audio)
@@ -84,21 +91,54 @@ tests/                  testes do motor e um mapa de teste
 - Há um teste que roda duas partidas só de bots com a mesma semente e compara
   o resultado.
 
-## Caminho para multijogador
+## Online
 
-O motor já está separado como um servidor autoritativo precisaria:
+Não há servidor do jogo: o navegador de quem cria a sala (o **anfitrião**) é
+o servidor autoritativo da partida.
 
-1. O servidor roda `createGame` e `stepGame` com o mesmo código.
-2. Os clientes só enviam `Command`s; o servidor chama `applyCommand` com o
-   índice da facção do remetente (nunca confia no cliente para isso).
-3. O servidor envia de volta o estado, ou diferenças dele, filtrado por
-   `visibleSet` (`src/game/systems/visibility.ts`), para que um cliente não
-   receba o que sua facção não vê.
-4. Alternativa: *lockstep* determinístico, enviando só os comandos com o
-   número do passo em que entram.
+**Transporte** (`src/net/transport.ts`). `openRoom(id)` devolve uma `NetRoom`
+(enviar para todos ou para um, entrar, sair). Em produção é Trystero: WebRTC
+direto entre navegadores, com a troca de convites feita por relés Nostr
+públicos. Com `?net=local` vira `BroadcastChannel` (várias abas no mesmo
+navegador, sem internet), e `?relay=` troca os relés. Os testes injetam um
+hub em memória com `setTransport`.
 
-Ainda **não existe**: rede, salas, autenticação, reconexão, filtragem de
-estado por visibilidade no envio, proteção contra trapaça no cliente.
+**Sessão** (`src/net/session.ts`). Uma sala privada é a sala `sala-<código>`.
+A procura pública escuta `anuncios-<modo>` por 6 s: anfitriões de salas
+públicas anunciam a cada 2,5 s; quem procura entra numa sala anunciada que ainda esteja esperando.
+Sem nenhuma, abre uma sala pública e passa a anunciar; se dois jogadores
+abrirem salas ao mesmo tempo, o de código maior migra para a do outro. O
+anfitrião controla os ajustes e, na Ascensão, distribui as cartas
+(`dealCards`) e espera as escolhas por até 25 s.
+
+**Partida** (`src/net/hosts.ts`).
+
+1. `NetHost` estende o host local. Roda `stepGame` num relógio em Web Worker
+   (continua andando com a aba em segundo plano), sem pausa nem velocidade.
+2. Os clientes só enviam `Command`s. O anfitrião chama `applyCommand` com o
+   índice da facção ligada àquela conexão, nunca com um índice enviado pelo
+   cliente. O resultado volta ao cliente, que mostra o motivo em caso de
+   recusa.
+3. A cada 250 ms o anfitrião envia uma diferença do estado
+   (`src/net/sync.ts`): escalares que mudaram, listas campo a campo, campos
+   rápidos de todos os territórios e uma fatia rotativa dos campos lentos
+   (1/8 a cada envio). Memória dos bots e a economia derivada não vão pela
+   rede; o cliente recalcula a economia. Medido: 10,8 KB/s por cliente na
+   Europa, 16,9 KB/s no Mundo XL; o snapshot inicial tem 22 KB e 234 KB.
+4. `NetClient` aplica as diferenças, interpola o tempo entre envios e valida
+   cada comando numa cópia local antes de enviar, para responder na hora.
+5. Saída: cada lado manda um sinal a cada 2 s e um "tchau" ao fechar a aba.
+   Sem sinal por 12 s, a facção do jogador passa para um bot
+   (`takeOverByBot`). Quem volta com o mesmo token (guardado no
+   `sessionStorage` da aba) recupera a facção. Se o anfitrião some, a
+   partida acaba para os outros.
+
+**Limites conhecidos**: o anfitrião pode alterar o próprio navegador e
+trapacear; o estado vai inteiro para os clientes, sem filtrar o que cada
+facção vê; sem servidor TURN, redes com NAT simétrico podem não conectar; a
+procura pública depende dos relés Nostr públicos. Para tirar essas
+limitações seria preciso um servidor (Node) rodando o mesmo motor, que já não
+depende do navegador.
 
 ## Visibilidade e bots
 
@@ -174,9 +214,21 @@ reputação, transferência com limite, expiração), vitória (domínio mantido
 pontos no tempo-limite, eliminação) e partidas com bots (expansão,
 construção e determinismo).
 
-`tests/data.test.ts` confere os oito mapas gerados (coerência com o índice,
+`tests/data.test.ts` confere os treze mapas gerados (coerência com o índice,
 meta de domínio, ligações simétricas, terreno válido e grafo conexo: de
 qualquer território se chega a todos), a validação de comandos malformados
 (índices fora do mapa, construções inexistentes, quantidades negativas ou
 `NaN`, facção inexistente, partida encerrada; nenhum deles muda o estado),
 rotas comerciais, transferências de reserva e tratados de não agressão.
+
+`tests/powers.test.ts` cobre o modo Ascensão: as 16 cartas, a distribuição,
+os modificadores, cada decreto (prévia, custo, recarga, efeito), as regras
+permanentes, partidas com vários humanos (escolha simultânea da capital,
+início forçado pelo tempo, bot assumindo quem sai) e uma partida só de bots
+com potências.
+
+`tests/net.test.ts` roda o online inteiro num hub em memória: o cliente
+reconstrói o estado a partir das diferenças (e o envio fica abaixo de
+30 KB/s), sala privada do código à partida (cartas, capital, comandos pela
+rede, saída virando bot, volta com o mesmo token, recusa de estranhos com a
+partida em andamento), códigos inválidos e a procura de partida pública.

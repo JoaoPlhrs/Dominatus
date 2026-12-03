@@ -9,9 +9,10 @@ import {
 import type { ProposalKind, ProposalState } from '../state/types';
 import { respond, truceDispute } from './disputes';
 import { createTransfer, planTravel } from './mobility';
+import { mod } from './powers';
 
-export function maxAllies(game: Game): number {
-  return game.map.playable.length <= 80 ? RULES.diplomacy.maxAlliesSmall : RULES.diplomacy.maxAlliesLarge;
+export function maxAllies(game: Game, p = -1): number {
+  return (game.map.playable.length <= 80 ? RULES.diplomacy.maxAlliesSmall : RULES.diplomacy.maxAlliesLarge) + mod(game, p, 'maxAllies');
 }
 
 export const PROPOSAL_LABEL: Record<ProposalKind, string> = {
@@ -49,9 +50,10 @@ export function checkProposal(game: Game, from: number, to: number, kind: Propos
       if (rel === 'ally') return 'Vocês já são aliados.';
       if (rel === 'leaving') return 'A aliança anterior ainda está se encerrando.';
       if (s.timeS < A.allianceCooldownUntilS) return `Depois de romper uma aliança, aguarde ${Math.ceil(A.allianceCooldownUntilS - s.timeS)} s.`;
-      const m = maxAllies(game);
+      const m = maxAllies(game, from);
+      const mt = maxAllies(game, to);
       if (alliesOf(s, from).length >= m) return m === 1 ? 'Limite de uma aliança por vez.' : `Limite de ${m} alianças simultâneas.`;
-      if (alliesOf(s, to).length >= m) return `${B.name} já está no limite de ${m === 1 ? 'uma aliança' : `${m} alianças`}.`;
+      if (alliesOf(s, to).length >= mt) return `${B.name} já está no limite de ${mt === 1 ? 'uma aliança' : `${mt} alianças`}.`;
       return '';
     }
     case 'nap': {
@@ -164,9 +166,8 @@ function checkProposalOnAccept(game: Game, pr: ProposalState): string {
   const s = game.state;
   if (s.players[pr.from].eliminated || s.players[pr.to].eliminated) return 'facção eliminada.';
   if (pr.kind === 'alliance') {
-    const m = maxAllies(game);
     if (allianceBetween(s, pr.from, pr.to)) return 'já existe uma aliança.';
-    if (alliesOf(s, pr.from).length >= m || alliesOf(s, pr.to).length >= m) return m === 1 ? 'limite de uma aliança.' : `limite de ${m} alianças.`;
+    if (alliesOf(s, pr.from).length >= maxAllies(game, pr.from) || alliesOf(s, pr.to).length >= maxAllies(game, pr.to)) return 'limite de alianças atingido.';
   }
   if (pr.kind === 'truce' || pr.kind === 'support_request') {
     const d = s.disputes.find((x) => x.id === pr.disputeId);

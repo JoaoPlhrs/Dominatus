@@ -1,4 +1,5 @@
-// Mapa fictício "Arquipélago": ilhas geradas a partir de uma semente fixa.
+// Mapas fictícios ("Arquipélago", "Mar Interior", "Pangeia"): terras geradas
+// a partir de uma semente fixa.
 //
 // Em vez de um formato próprio, o gerador produz subdivisões no mesmo formato
 // das do Natural Earth (GeoJSON em lon/lat, numa faixa perto do equador) e o
@@ -8,23 +9,15 @@
 //
 // Etapas:
 //  1. grade de altitude: manchas elípticas (ilhas) + ruído fractal com distorção
-//  2. componentes conexos de terra = ilhas; ilhotas vão para a ilha mais próxima
-//  3. cada ilha é dividida em províncias: sementes espalhadas, relaxamento de
+//  2. componentes conexos de terra = ilhas; ilhotas vão para a ilha mais próxima;
+//     massas grandes podem ser divididas em reinos (os "países" do mapa)
+//  3. cada ilha ou reino é dividido em províncias: sementes espalhadas, relaxamento de
 //     Lloyd e crescimento por custo (serras custam mais, então as fronteiras
 //     tendem a correr pelas cristas)
 //  4. poligonização exata na grade, topologia compartilhada, suavização de
 //     Chaikin por arco (os dois lados de uma fronteira recebem a mesma curva)
 
-const SEED = 'tesselas';
-const GW = 480;
-const GH = 330;
-const CELL = 0.05; // graus por célula (~5,6 km)
-const X0 = -12;
-const Y1 = 8.25;
-
 const STEPS8 = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
-
-const ISLAND_NAMES = ['Pórfira', 'Lazúlia', 'Jaspéria', 'Basáltia', 'Travertina', 'Obsídia', 'Citrina', 'Selenita', 'Ágata', 'Calcita', 'Ametrina', 'Ônix'];
 
 const PREFIX = {
   costa: ['Porto', 'Cabo', 'Baía', 'Ponta', 'Costa', 'Barra', 'Enseada', 'Praia'],
@@ -146,12 +139,9 @@ function chaikin(pts, closed, iterations) {
   return p;
 }
 
-export const ARCHIPELAGO_CONFIG = {
-  id: 'archipelago',
-  name: 'Arquipélago',
-  blurb: 'Ilhas fictícias ligadas por estreitos e rotas marítimas.',
-  source: `Gerado por procedimento (semente "${SEED}")`,
-  bbox: [X0, Y1 - GH * CELL, X0 + GW * CELL, Y1],
+const REALM_NAMES = ['Aurélia', 'Cinábria', 'Ferrúgia', 'Marmória', 'Nacarina', 'Ocrásia', 'Pirítia', 'Quartênia', 'Rubélia', 'Siênia', 'Turquésia', 'Vermília', 'Malaquia', 'Zircônia'];
+
+const baseCfg = {
   projection: { type: 'conic' },
   width: 9000,
   simplifyM: 1200,
@@ -167,20 +157,12 @@ export const ARCHIPELAGO_CONFIG = {
   straitKm: 100,
   maxSeaLinks: 5,
   keepUnitNames: true,
+  kind: 'fictional',
   playable: () => true,
-  victoryShare: 0.6,
 };
 
-// Devolve { cfg, data } no formato que buildMap espera.
-export async function archipelagoSource({ ms, topology }) {
-  const rand = mulberry32(hashStr(SEED));
-  const fbm = makeNoise(rand);
-  const ridgeNoise = makeNoise(rand);
-  const moistNoise = makeNoise(rand);
-  const N = GW * GH;
-  const idx = (x, y) => y * GW + x;
-
-  // ---- 1. ilhas: manchas elípticas com lóbulos
+// Ilhas espalhadas: manchas elípticas com lóbulos, sem sobreposição.
+function scatteredIslands(rand, GW, GH) {
   const sizes = [92, 84, 60, 56, 50, 34, 30, 26, 22];
   const blobs = [];
   const centers = [];
@@ -204,7 +186,155 @@ export async function archipelagoSource({ ms, topology }) {
       blobs.push({ x: placed.x + Math.cos(a) * d, y: placed.y + Math.sin(a) * d, r: r * (0.32 + rand() * 0.18), theta: a, aspect: 1.2 + rand() * 0.8 });
     }
   }
+  return blobs;
+}
 
+// Um anel de terra em volta de um mar fechado, com uma ilha no centro e
+// canais que ligam o mar interior ao oceano.
+function innerSea(rand, GW, GH) {
+  const cx = GW / 2, cy = GH / 2;
+  const blobs = [{ kind: 'ring', x: cx, y: cy, r: GH * 0.36, w: GH * 0.17, aspect: 1.55, theta: 0 }];
+  blobs.push({ x: cx + 6, y: cy - 4, r: GH * 0.075, theta: 0.4, aspect: 1.5 });
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2 + rand() * 0.6;
+    const d = GH * 0.42;
+    blobs.push({ x: cx + Math.cos(a) * d * 1.55, y: cy + Math.sin(a) * d, r: GH * (0.07 + rand() * 0.05), theta: a, aspect: 1.3 + rand() * 0.8 });
+  }
+  // canais: cortes estreitos no anel
+  for (const a of [0.35, 2.6, 4.4]) {
+    blobs.push({ kind: 'cut', x: cx + Math.cos(a) * GH * 0.36 * 1.55, y: cy + Math.sin(a) * GH * 0.36, r: GH * 0.045, theta: a + Math.PI / 2, aspect: 2.6 });
+  }
+  return blobs;
+}
+
+// Um supercontinente: núcleo largo, braços e penínsulas, poucas ilhas.
+function pangaea(rand, GW, GH) {
+  const cx = GW / 2, cy = GH / 2;
+  const blobs = [{ x: cx, y: cy, r: GH * 0.36, theta: 0.25, aspect: 1.9 }];
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2 + rand() * 0.5;
+    const d = GH * (0.3 + rand() * 0.08);
+    blobs.push({ x: cx + Math.cos(a) * d * 1.7, y: cy + Math.sin(a) * d, r: GH * (0.13 + rand() * 0.07), theta: a + rand(), aspect: 1.2 + rand() * 1.2 });
+  }
+  for (let k = 0; k < 3; k++) {
+    const a = rand() * Math.PI * 2;
+    blobs.push({ x: cx + Math.cos(a) * GW * 0.42, y: cy + Math.sin(a) * GH * 0.4, r: GH * (0.05 + rand() * 0.03), theta: a, aspect: 1.6 });
+  }
+  // dois lagos grandes no interior
+  blobs.push({ kind: 'cut', x: cx - GW * 0.08, y: cy + GH * 0.06, r: GH * 0.05, theta: 0.3, aspect: 1.8 });
+  blobs.push({ kind: 'cut', x: cx + GW * 0.12, y: cy - GH * 0.1, r: GH * 0.035, theta: 1.2, aspect: 1.4 });
+  return blobs;
+}
+
+export const FICTIONAL_SPECS = [
+  {
+    seed: 'tesselas',
+    code: 'ARQ',
+    grid: { GW: 480, GH: 330, CELL: 0.05, X0: -12, Y1: 8.25 },
+    blobs: scatteredIslands,
+    names: ['Pórfira', 'Lazúlia', 'Jaspéria', 'Basáltia', 'Travertina', 'Obsídia', 'Citrina', 'Selenita', 'Ágata', 'Calcita', 'Ametrina', 'Ônix'],
+    provinceCells: 540,
+    cfg: { ...baseCfg, id: 'archipelago', name: 'Arquipélago', blurb: 'Ilhas fictícias ligadas por estreitos e rotas marítimas.', victoryShare: 0.6 },
+  },
+  {
+    seed: 'mare-internum',
+    code: 'MAR',
+    grid: { GW: 540, GH: 350, CELL: 0.05, X0: -13.5, Y1: 8.75 },
+    blobs: innerSea,
+    edge: 30,
+    realmCells: 5200,
+    names: REALM_NAMES,
+    provinceCells: 560,
+    cfg: { ...baseCfg, id: 'inner-sea', name: 'Mar Interior', blurb: 'Reinos fictícios em volta de um mar fechado, ligados por três canais.', seaMaxKm: 330, victoryShare: 0.55 },
+  },
+  {
+    seed: 'pangeia',
+    code: 'PAN',
+    grid: { GW: 600, GH: 380, CELL: 0.05, X0: -15, Y1: 9.5 },
+    blobs: pangaea,
+    edge: 30,
+    realmCells: 7000,
+    names: REALM_NAMES.slice().reverse(),
+    provinceCells: 680,
+    cfg: { ...baseCfg, id: 'pangaea', name: 'Pangeia', blurb: 'Um supercontinente fictício de serras e planaltos, quase sem mar entre os reinos.', victoryShare: 0.5 },
+  },
+];
+
+// Divide um conjunto de células em n regiões contíguas: sementes pelo ponto
+// mais distante, relaxamento de Lloyd e crescimento por custo.
+function partition(cells, n, inside, cost, rand, GW) {
+  const pts = cells.map((c) => [c % GW, Math.floor(c / GW)]);
+  const sampleIdx = [];
+  const step = Math.max(1, Math.floor(cells.length / 3000));
+  for (let k = 0; k < cells.length; k += step) sampleIdx.push(k);
+  const seeds = [pts[sampleIdx[Math.floor(rand() * sampleIdx.length)]]];
+  const dmin = sampleIdx.map((k) => Math.hypot(pts[k][0] - seeds[0][0], pts[k][1] - seeds[0][1]));
+  while (seeds.length < n) {
+    let bi = 0;
+    for (let j = 1; j < dmin.length; j++) if (dmin[j] > dmin[bi]) bi = j;
+    const sd = pts[sampleIdx[bi]];
+    seeds.push(sd);
+    for (let j = 0; j < dmin.length; j++) dmin[j] = Math.min(dmin[j], Math.hypot(pts[sampleIdx[j]][0] - sd[0], pts[sampleIdx[j]][1] - sd[1]));
+  }
+  for (let it = 0; it < 4 && n > 1; it++) {
+    const sx = new Float64Array(n), sy = new Float64Array(n), sc = new Float64Array(n);
+    for (const p of pts) {
+      let bj = 0, bd = Infinity;
+      for (let j = 0; j < n; j++) { const d = (p[0] - seeds[j][0]) ** 2 + (p[1] - seeds[j][1]) ** 2; if (d < bd) { bd = d; bj = j; } }
+      sx[bj] += p[0]; sy[bj] += p[1]; sc[bj]++;
+    }
+    for (let j = 0; j < n; j++) {
+      if (!sc[j]) continue;
+      const cx = sx[j] / sc[j], cy = sy[j] / sc[j];
+      let bp = pts[0], bd = Infinity;
+      for (const p of pts) { const d = (p[0] - cx) ** 2 + (p[1] - cy) ** 2; if (d < bd) { bd = d; bp = p; } }
+      seeds[j] = bp;
+    }
+  }
+  const lab = new Map();
+  const dist = new Map();
+  const heap = new Heap();
+  seeds.forEach((sd, j) => {
+    const c = sd[1] * GW + sd[0];
+    dist.set(c, 0);
+    lab.set(c, j);
+    heap.push(0, c);
+  });
+  while (heap.size) {
+    const [d, c] = heap.pop();
+    if (d > (dist.get(c) ?? Infinity)) continue;
+    const x = c % GW, y = (c - x) / GW;
+    for (const [ox, oy, stp] of STEPS8) {
+      const nx = x + ox, ny = y + oy;
+      const nb = ny * GW + nx;
+      if (nx < 0 || ny < 0 || nx >= GW || !inside(nb)) continue;
+      const nd = d + stp * cost(c, nb);
+      if (nd < (dist.get(nb) ?? Infinity)) { dist.set(nb, nd); lab.set(nb, lab.get(c)); heap.push(nd, nb); }
+    }
+  }
+  const groups = Array.from({ length: n }, () => []);
+  for (const c of cells) { const l = lab.get(c); if (l !== undefined) groups[l].push(c); }
+  return groups.filter((g) => g.length);
+}
+
+// Devolve { cfg, data } no formato que buildMap espera.
+export async function fictionalSource(spec, { ms, topology }) {
+  const { GW, GH, CELL, X0, Y1 } = spec.grid;
+  const rand = mulberry32(hashStr(spec.seed));
+  const fbm = makeNoise(rand);
+  const ridgeNoise = makeNoise(rand);
+  const moistNoise = makeNoise(rand);
+  const N = GW * GH;
+  const idx = (x, y) => y * GW + x;
+  const EDGE = spec.edge ?? 26;
+  const cfg = {
+    ...spec.cfg,
+    source: `Gerado por procedimento (semente "${spec.seed}")`,
+    bbox: [X0, Y1 - GH * CELL, X0 + GW * CELL, Y1],
+  };
+
+  // ---- 1. terra: manchas (elipses, anéis), cortes e ruído
+  const blobs = spec.blobs(rand, GW, GH);
   const h = new Float32Array(N);
   const elev = new Float32Array(N);
   const moist = new Float32Array(N);
@@ -212,20 +342,27 @@ export async function archipelagoSource({ ms, topology }) {
     for (let x = 0; x < GW; x++) {
       const wx = x + (fbm(x * 0.016, y * 0.016, 4) - 0.5) * 48;
       const wy = y + (fbm(x * 0.016 + 50, y * 0.016 + 50, 4) - 0.5) * 48;
-      let best = -1;
+      let best = -1, cut = 0;
       for (const b of blobs) {
         const dx = wx - b.x, dy = wy - b.y;
-        const c = Math.cos(-b.theta), s = Math.sin(-b.theta);
-        const rx = dx * c - dy * s, ry = dx * s + dy * c;
+        const c = Math.cos(-b.theta), sn = Math.sin(-b.theta);
+        const rx = dx * c - dy * sn, ry = dx * sn + dy * c;
         const sa = Math.sqrt(b.aspect);
+        if (b.kind === 'ring') {
+          const d = Math.hypot(rx / sa, ry * sa);
+          const v = 1 - Math.abs(d - b.r) / b.w;
+          if (v > best) best = v;
+          continue;
+        }
         const d2 = (rx / (b.r * sa)) ** 2 + (ry / (b.r / sa)) ** 2;
         const v = 1 - Math.sqrt(d2); // queda linear: costa menos "esticada" que 1 - d²
+        if (b.kind === 'cut') { if (v > cut) cut = v; continue; }
         if (v > best) best = v;
       }
       const n = (fbm(x * 0.028, y * 0.028, 6) - 0.5) * 1.05 + (fbm(x * 0.075 + 40, y * 0.075 - 40, 4) - 0.5) * 1.5;
       const edge = Math.min(x, y, GW - 1 - x, GH - 1 - y);
-      const fall = edge < 26 ? -(((26 - edge) / 26) ** 1.5) * 1.4 : 0;
-      const v = best + n + fall;
+      const fall = edge < EDGE ? -(((EDGE - edge) / EDGE) ** 1.5) * 1.4 : 0;
+      const v = best + n + fall - cut * 2.2;
       h[idx(x, y)] = v;
       const ridge = 1 - Math.abs(ridgeNoise(x * 0.025, y * 0.025, 4) * 2 - 1);
       elev[idx(x, y)] = Math.max(0, v) * 0.75 + ridge * ridge * 0.55 * Math.min(1, Math.max(0, v) * 3);
@@ -253,70 +390,29 @@ export async function archipelagoSource({ ms, topology }) {
   const MAIN_MIN = 420; // ~13 mil km²
   const mains = comps.map((cells, i) => ({ i, cells })).filter((c) => c.cells.length >= MAIN_MIN).sort((a, b) => b.cells.length - a.cells.length);
 
-  // ---- 3. províncias por ilha
+  // ---- 3. reinos (massas grandes divididas) e províncias
+  const costOf = (c, nb) => 1 + 1.6 * fbm((nb % GW) * 0.06 + 300, Math.floor(nb / GW) * 0.06, 4) + 2.5 * Math.max(0, elev[nb] - 0.6) + 2 * Math.abs(elev[nb] - elev[c]);
+  const realmCost = (c, nb) => 1 + 4 * Math.max(0, elev[nb] - 0.55) + 3 * Math.abs(elev[nb] - elev[c]);
+  const realms = []; // { cells }
+  for (const m of mains) {
+    const n = spec.realmCells ? Math.max(1, Math.round(m.cells.length / spec.realmCells)) : 1;
+    if (n === 1) { realms.push({ cells: m.cells, comp: m.i }); continue; }
+    const set = new Set(m.cells);
+    for (const g of partition(m.cells, n, (c) => set.has(c), realmCost, rand, GW)) realms.push({ cells: g, comp: m.i });
+  }
+  const realmOf = new Int32Array(N).fill(-1);
+  realms.forEach((r, ri) => { for (const c of r.cells) realmOf[c] = ri; });
   const label = new Int32Array(N).fill(-1);
-  const provinces = []; // { island, cells: [], seed }
-  const TARGET = 540;
-  mains.forEach((m, mi) => {
-    const cells = m.cells;
-    const n = Math.max(1, Math.round(cells.length / TARGET));
-    const pts = cells.map((c) => [c % GW, Math.floor(c / GW)]);
-    // sementes por amostragem do ponto mais distante
-    const sampleIdx = [];
-    const step = Math.max(1, Math.floor(cells.length / 3000));
-    for (let k = 0; k < cells.length; k += step) sampleIdx.push(k);
-    const seeds = [pts[sampleIdx[Math.floor(rand() * sampleIdx.length)]]];
-    const dmin = sampleIdx.map((k) => Math.hypot(pts[k][0] - seeds[0][0], pts[k][1] - seeds[0][1]));
-    while (seeds.length < n) {
-      let bi = 0;
-      for (let j = 1; j < dmin.length; j++) if (dmin[j] > dmin[bi]) bi = j;
-      const s = pts[sampleIdx[bi]];
-      seeds.push(s);
-      for (let j = 0; j < dmin.length; j++) dmin[j] = Math.min(dmin[j], Math.hypot(pts[sampleIdx[j]][0] - s[0], pts[sampleIdx[j]][1] - s[1]));
-    }
-    // relaxamento de Lloyd
-    for (let it = 0; it < 4 && n > 1; it++) {
-      const sx = new Float64Array(n), sy = new Float64Array(n), sc = new Float64Array(n);
-      for (const p of pts) {
-        let bj = 0, bd = Infinity;
-        for (let j = 0; j < n; j++) { const d = (p[0] - seeds[j][0]) ** 2 + (p[1] - seeds[j][1]) ** 2; if (d < bd) { bd = d; bj = j; } }
-        sx[bj] += p[0]; sy[bj] += p[1]; sc[bj]++;
-      }
-      for (let j = 0; j < n; j++) {
-        if (!sc[j]) continue;
-        const cx = sx[j] / sc[j], cy = sy[j] / sc[j];
-        let bp = pts[0], bd = Infinity;
-        for (const p of pts) { const d = (p[0] - cx) ** 2 + (p[1] - cy) ** 2; if (d < bd) { bd = d; bp = p; } }
-        seeds[j] = bp;
-      }
-    }
-    // crescimento por custo (Dijkstra multi-fonte)
-    const base = provinces.length;
-    const dist = new Map();
-    const heap = new Heap();
-    seeds.forEach((s, j) => {
-      const c = idx(s[0], s[1]);
-      provinces.push({ island: mi, seed: s, cells: [] });
-      dist.set(c, 0);
-      label[c] = base + j;
-      heap.push(0, c);
-    });
-    while (heap.size) {
-      const [d, c] = heap.pop();
-      if (d > (dist.get(c) ?? Infinity)) continue;
-      const x = c % GW, y = (c - x) / GW;
-      for (const [ox, oy, step] of STEPS8) {
-        const nx = x + ox, ny = y + oy;
-        if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
-        const nb = ny * GW + nx;
-        if (comp[nb] !== m.i) continue;
-        const cost = step * (1 + 1.6 * fbm(nx * 0.06 + 300, ny * 0.06, 4) + 2.5 * Math.max(0, elev[nb] - 0.6) + 2 * Math.abs(elev[nb] - elev[c]));
-        const nd = d + cost;
-        if (nd < (dist.get(nb) ?? Infinity)) { dist.set(nb, nd); label[nb] = label[c]; heap.push(nd, nb); }
-      }
+  const provinces = []; // { island, cells: [] }
+  realms.forEach((r, ri) => {
+    const n = Math.max(1, Math.round(r.cells.length / spec.provinceCells));
+    const groups = partition(r.cells, n, (c) => realmOf[c] === ri, costOf, rand, GW);
+    for (const g of groups) {
+      for (const c of g) label[c] = provinces.length;
+      provinces.push({ island: ri, cells: [] });
     }
   });
-  // ilhotas: entram na província da ilha principal mais próxima (até ~45 células)
+  // ilhotas: entram na província da terra principal mais próxima (até ~45 células)
   const mainCellsSample = [];
   for (let i = 0; i < N; i += 7) if (label[i] >= 0) mainCellsSample.push(i);
   for (const cells of comps) {
@@ -346,16 +442,15 @@ export async function archipelagoSource({ ms, topology }) {
     const x = c % GW, y = (c - x) / GW;
     return (x > 0 && !land[c - 1]) || (x < GW - 1 && !land[c + 1]) || (y > 0 && !land[c - GW]) || (y < GH - 1 && !land[c + GW]);
   };
-  const islandNames = mains.map((_, i) => ISLAND_NAMES[i % ISLAND_NAMES.length]);
-  // limiares relativos: o terço mais alto é serra, os mais costeiros são costa
+  const realmNames = realms.map((_, i) => spec.names[i % spec.names.length]);
   const landElev = [];
   for (let i = 0; i < N; i += 3) if (label[i] >= 0) landElev.push(elev[i]);
   landElev.sort((a, b) => a - b);
   const q = (f) => landElev[Math.floor(f * (landElev.length - 1))];
   const Q = { q20: q(0.2), q55: q(0.55), q72: q(0.72), q88: q(0.88) };
   for (const p of provinces) {
-    p.meanElev = p.cells.reduce((s, c) => s + elev[c], 0) / p.cells.length;
-    p.coastShare = p.cells.filter(coastAt).length / Math.sqrt(p.cells.length);
+    p.meanElev = p.cells.reduce((s, c) => s + elev[c], 0) / Math.max(1, p.cells.length);
+    p.coastShare = p.cells.filter(coastAt).length / Math.sqrt(Math.max(1, p.cells.length));
   }
   const byElev = provinces.slice().sort((a, b) => b.meanElev - a.meanElev);
   const byCoast = provinces.slice().sort((a, b) => b.coastShare - a.coastShare);
@@ -405,7 +500,7 @@ export async function archipelagoSource({ ms, topology }) {
     else if (g.type === 'MultiPolygon') polys = g.arcs.map((poly) => poly.map(ringFrom));
     else return;
     const coords = polys.map((rings) => rings.map((r) => r.map(toLonLat)));
-    const adm0 = `ARQ${prov.island}`;
+    const adm0 = `${spec.code}${prov.island}`;
     const code = `${adm0}-${String(l).padStart(2, '0')}`;
     features.push({
       type: 'Feature',
@@ -416,11 +511,12 @@ export async function archipelagoSource({ ms, topology }) {
 
   // ---- países (ilhas), cidades (pesos de população) e terreno
   const countries = new Map();
-  mains.forEach((m, i) => {
+  realms.forEach((m, i) => {
     const km2 = m.cells.length * 31;
     const pop = Math.round(km2 * (40 + rand() * 70));
     const gdppc = 9000 + rand() * 16000;
-    countries.set(`ARQ${i}`, { code: `ARQ${i}`, name: islandNames[i], pop, gdp: (pop * gdppc) / 1e6, income: gdppc > 18000 ? 2 : 3, continent: 'Arquipélago', subregion: '' });
+    const code = `${spec.code}${i}`;
+    countries.set(code, { code, name: realmNames[i], pop, gdp: (pop * gdppc) / 1e6, income: gdppc > 18000 ? 2 : 3, continent: cfg.name, subregion: '' });
   });
   const cities = [];
   for (let k = 0; k < 320; k++) {
@@ -445,7 +541,7 @@ export async function archipelagoSource({ ms, topology }) {
   };
 
   return {
-    cfg: ARCHIPELAGO_CONFIG,
+    cfg,
     data: { admin1: { features }, countries, cities, terrainPolys: [], terrainAt },
   };
 }

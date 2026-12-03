@@ -14,9 +14,21 @@ que está em **domínio público**. Os arquivos foram baixados do repositório
 | `ne_50m_geography_regions_polys` | Regiões geográficas (serras, desertos, planícies…): o terreno dos setores |
 | `ne_10m_populated_places_simple` | Cidades: distribuem a população do país entre os territórios |
 
-O mapa **Arquipélago** é fictício: as ilhas são geradas por procedimento a
-partir de uma semente fixa (`"tesselas"`) e passam pelo mesmo pipeline dos
-mapas reais.
+Os mapas **Arquipélago**, **Mar Interior** e **Pangeia** são fictícios: as
+terras são geradas por procedimento (`scripts/maps/archipelago.mjs`) a partir
+de sementes fixas (`"tesselas"`, `"mare-internum"` e `"pangeia"`), divididas
+em reinos e passam pelo mesmo pipeline dos mapas reais. Os nomes combinam
+um tipo de lugar (Porto, Serra, Vale…) com uma palavra comum (Cedro, Bruma,
+Garça…), e os reinos têm nomes inventados a partir de pedras e pigmentos
+(Cinábria, Ocrásia, Turquésia…).
+
+O **Mundo XL** usa as subdivisões de cada país (estados, províncias,
+regiões) quase sem agrupamento: 1.828 territórios jogáveis, com limites por
+país para os que têm centenas de subdivisões (por exemplo, Estados Unidos com
+49 e Rússia com 60 territórios). Para não pesar, os polígonos são mais
+simplificados que nos regionais (3,5 km de tolerância) e ilhas abaixo de
+500 km² saem. O arquivo tem 2,9 MB (0,86 MB comprimido com gzip, que o GitHub
+Pages e a Vercel aplicam) e só é baixado quando escolhido.
 
 Nenhum dado de mapa de outros jogos foi usado.
 
@@ -86,12 +98,17 @@ os mapas para o menu.
 
 | Mapa | Territórios jogáveis |
 | --- | --- |
+| Mundo XL | 1.828 |
 | Mundo | 237 |
+| Pangeia (fictício) | 160 |
+| Mar Interior (fictício) | 150 |
 | Ásia | 130 |
 | África | 130 |
 | Europa | 108 |
 | América do Norte | 78 |
+| Oriente Médio | 77 |
 | América do Sul | 76 |
+| Sudeste Asiático | 70 |
 | Arquipélago | 53 |
 | Oceania | 35 |
 

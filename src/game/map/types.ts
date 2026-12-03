@@ -71,4 +71,8 @@ export interface MapIndexEntry {
   territories: number;
   /** meta de domínio sugerida para o mapa (o jogador pode mudar) */
   victoryShare?: number;
+  /** mapa real (Natural Earth) ou fictício (gerado por procedimento) */
+  kind?: 'real' | 'fictional';
+  /** mapa muito grande: carrega e desenha com cuidados extras */
+  big?: boolean;
 }

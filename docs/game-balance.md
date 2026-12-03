@@ -157,12 +157,17 @@ minutos. Por isso:
 
 | Mapa | Territórios | Rivais padrão | Tempo-limite | Meta sugerida |
 | --- | --- | --- | --- | --- |
+| Mundo XL | 1.828 | 11 | 45 min | 30% |
 | Mundo | 237 | 9 | 25 min | 50% |
+| Pangeia (fictício) | 160 | 7 | 20 min | 50% |
+| Mar Interior (fictício) | 150 | 7 | 20 min | 55% |
 | Ásia | 130 | 7 | 20 min | 55% |
 | África | 130 | 7 | 20 min | 55% |
 | Europa | 108 | 7 | 20 min | 55% |
 | América do Norte | 78 | 5 | 18 min | 60% |
 | América do Sul | 76 | 5 | 18 min | 60% |
+| Oriente Médio | 77 | 5 | 18 min | 55% |
+| Sudeste Asiático | 70 | 5 | 18 min | 60% |
 | Arquipélago | 53 | 4 | 15 min | 60% |
 | Oceania | 35 | 4 | 15 min | 70% |
 
@@ -170,6 +175,51 @@ Nos mapas grandes, a vitória por domínio continua difícil e a maioria das
 partidas termina por pontos no tempo-limite. Isso é intencional neste
 protótipo: o tempo-limite garante a duração, e os pontos premiam território
 (peso 1,0), renda (0,35), população (0,2) e estabilidade (0,15).
+
+No Mundo XL a meta é baixa (30%) porque, numa simulação de 45 min com 12
+bots, o líder chegou a 337 territórios (18% do mapa) e cerca de 300
+territórios ainda estavam neutros aos 17 min. A partida simulada inteira levou
+44,7 s de processamento para 45 min de jogo (cerca de 1,7 ms por passo de
+0,1 s), folga grande para rodar em tempo real no navegador do anfitrião.
+
+## Modo Ascensão
+
+Cada potência combina **modificadores** (números somados ou multiplicados nas
+fórmulas de sempre) com **uma mecânica própria**: um decreto com recarga
+(ativo) ou uma regra permanente (passiva). Todos os valores estão em
+`src/game/config/powers.ts` (`POWERS` e `POWER_RULES`); os efeitos são
+aplicados em `src/game/systems/powers.ts` e nos pontos das fórmulas que eles
+tocam (renda, reserva, obras, estabilidade, disputas, deslocamentos, rotas,
+alianças).
+
+| Carta | Modificadores | Mecânica |
+| --- | --- | --- |
+| Coroa Imperial | administração −30%, força contra neutros +15%, estabilidade-alvo −4 | Anexação (75 s): toma um neutro vizinho pagando conforme a resistência |
+| Estado-Quartel | limite de reserva +30%, regeneração +25%, renda −12% | Mobilização Geral (150 s): +50% do limite na reserva; −12 de estabilidade em tudo |
+| Socialismo de Mercado | obras −20% de custo e 15% mais rápidas, estabilidade-alvo +4 | Zona Econômica Especial (30 s): até 3 zonas com renda ×1,75 |
+| República Mercantil | +3 rotas, rotas +30%, limite de reserva −15% | Contratar Mercenários (60 s): até 60 de reserva a 2,2 por ponto |
+| Talassocracia | deslocamento por mar +60%, costeiros rendem +10% | Desembarque: disputas por mar com força +30% e preparação −30% |
+| Horda das Estepes | deslocamento por terra +50%, preparação −25%, obras +30%, renda −10% | Saque: tesouro na hora a cada conquista |
+| Federação | perda por tamanho −60%, administração −15% | Milícias Estaduais: reserva local se refaz até 35% |
+| Regime do Fervor | estabilidade-alvo +8, conquistas com +22, renda −5% | Fervor: defesa até +35% com estabilidade 100 |
+| Tecnocracia | deslocamento aéreo +50%, obras 25% mais rápidas | Inovação: +1,5% de renda por nível construído, até +30% |
+| Autocracia | capital com defesa +50%, estabilidade mínima 35 | Lei Marcial (150 s): 30 s de +20 de estabilidade e defesa +25%, renda pela metade |
+| Liga de Cidades | +1 aliança, administração +10% | Liga: +8% de renda e defesa por aliança |
+| Estado de Bem-Estar | crescimento +50%, estabilidade-alvo +6, limite de reserva −15% | Rede de Proteção: dívida não derruba a estabilidade, disputas a derrubam pela metade |
+| Hegemonia Liberal | renda +10%, mobilização paga −25% | Sanções (120 s): rival com renda −15% e rotas pela metade por 45 s |
+| Vanguarda Revolucionária | conquistas com +10 de estabilidade | Agitação: +40% contra territórios instáveis, +15% contra facções maiores |
+| Fortaleza Isolada | defesa +25%, −2 rotas, ataque −10% | Fechar Fronteiras (150 s): 40 s de +8 s de preparação e −20% de força para quem ataca você |
+| Petroestado | obras +15%, estabilidade-alvo −3 | Fundo Soberano: 1,2% do tesouro a cada 10 s, até 6/s |
+
+Princípios usados para equilibrar: toda carta tem um custo visível (renda,
+reserva, obras ou estabilidade) junto do ganho; nenhum decreto conquista
+território de outro jogador diretamente; os decretos começam a valer depois
+de 20 s de partida e têm recarga de 30 a 150 s. Os bots recebem cartas
+sorteadas e usam os decretos com as mesmas regras.
+
+O equilíbrio entre as cartas foi verificado só por testes de cada mecânica e
+por partidas de bots com potências; ainda **falta medir com pessoas** quais
+cartas vencem mais.
 
 ## Simulações
 

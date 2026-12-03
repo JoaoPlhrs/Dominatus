@@ -6,6 +6,11 @@
 // por simulação; ver docs/game-balance.md.
 
 const EUROPE_EXTRA = ['TUR', 'CYP', 'CYN', 'GEO', 'ARM', 'AZE'];
+const MIDDLE_EAST = ['EGY', 'ISR', 'PSX', 'PSE', 'LBN', 'SYR', 'JOR', 'IRQ', 'SAU', 'KWT', 'BHR', 'QAT', 'ARE', 'OMN', 'YEM', 'IRN', 'TUR', 'CYP', 'GEO', 'ARM', 'AZE'];
+const SOUTHEAST_ASIA = ['MMR', 'THA', 'LAO', 'KHM', 'VNM', 'MYS', 'SGP', 'BRN', 'IDN', 'PHL', 'TLS'];
+
+/** Ordem dos mapas no menu (o índice segue esta ordem). */
+export const MAP_ORDER = ['world', 'world-xl', 'europe', 'south-america', 'north-america', 'asia', 'africa', 'oceania', 'middle-east', 'southeast-asia', 'archipelago', 'inner-sea', 'pangaea'];
 
 export const MAP_CONFIGS = [
   {
@@ -164,5 +169,81 @@ export const MAP_CONFIGS = [
     maxSeaLinks: 5,
     playable: (p) => p.continent === 'Oceania' || p.adm0 === 'TLS' || p.adm0 === 'IDN',
     victoryShare: 0.7,
+  },
+  {
+    id: 'world-xl',
+    name: 'Mundo XL',
+    blurb: 'O mundo inteiro dividido em estados, províncias e regiões de cada país.',
+    projection: { type: 'equalEarth' },
+    width: 10000,
+    admin1: true,
+    big: true,
+    simplifyM: 3500,
+    tinyIslandKm2: 500,
+    clusterKm: 160,
+    minFarKm2: 5000,
+    minTerritoryKm2: 1500,
+    unitKm2: 14000,
+    minUnitKm2: 3000,
+    maxPerCountry: 24,
+    countryOverrides: {
+      USA: { max: 49 }, RUS: { max: 60 }, CHN: { max: 31 }, IND: { max: 32 }, IDN: { max: 28 }, MEX: { max: 31 },
+      BRA: { max: 27 }, ARG: { max: 23 }, CAN: { max: 13 }, AUS: { max: 9 }, KAZ: { max: 14 }, NGA: { max: 30 },
+      COD: { max: 26 }, IRN: { max: 28 }, TUR: { max: 26 }, DZA: { max: 24 }, EGY: { max: 18 },
+    },
+    skipRegionUnits: ['GBR', 'JPN', 'NZL'],
+    sectorKm: 380,
+    seaMaxKm: 650,
+    straitKm: 110,
+    maxSeaLinks: 4,
+    exclude: ['ATA', 'ATF', 'HMD', 'SGS', 'IOA', 'UMI', 'CSI', 'PGA', 'CLP', 'BVT', 'SPM'],
+    playable: () => true,
+    victoryShare: 0.3,
+  },
+  {
+    id: 'middle-east',
+    name: 'Oriente Médio',
+    blurb: 'Do Nilo ao planalto iraniano: Levante, Mesopotâmia, Arábia, Anatólia e Cáucaso.',
+    bbox: [24, 11.5, 64, 43.5],
+    projection: { type: 'conic' },
+    width: 9000,
+    simplifyM: 2500,
+    tinyIslandKm2: 300,
+    clusterKm: 130,
+    minFarKm2: 2500,
+    minTerritoryKm2: 2000,
+    unitKm2: 52000,
+    minUnitKm2: 9000,
+    maxPerCountry: 8,
+    countryOverrides: { TUR: { max: 10 }, IRN: { max: 12 }, SAU: { max: 10 }, EGY: { max: 7 }, IRQ: { max: 8 } },
+    sectorKm: 300,
+    seaMaxKm: 420,
+    straitKm: 100,
+    maxSeaLinks: 4,
+    playable: (p) => MIDDLE_EAST.includes(p.adm0),
+    victoryShare: 0.55,
+  },
+  {
+    id: 'southeast-asia',
+    name: 'Sudeste Asiático',
+    blurb: 'Indochina, Península Malaia, Indonésia e Filipinas: muita costa e muitos estreitos.',
+    bbox: [91.5, -11.5, 141.5, 28.6],
+    projection: { type: 'conic' },
+    width: 9000,
+    simplifyM: 2500,
+    tinyIslandKm2: 400,
+    clusterKm: 140,
+    minFarKm2: 3000,
+    minTerritoryKm2: 2000,
+    unitKm2: 42000,
+    minUnitKm2: 9000,
+    maxPerCountry: 9,
+    countryOverrides: { IDN: { max: 22 }, PHL: { max: 12 }, MMR: { max: 8 }, VNM: { max: 8 }, THA: { max: 8 }, MYS: { max: 7 } },
+    sectorKm: 330,
+    seaMaxKm: 600,
+    straitKm: 140,
+    maxSeaLinks: 5,
+    playable: (p) => SOUTHEAST_ASIA.includes(p.adm0),
+    victoryShare: 0.6,
   },
 ];

@@ -2,6 +2,17 @@
 // para poder ser copiado, salvo, enviado por rede e reproduzido.
 import type { BotProfileId, Difficulty } from '../config/bots';
 import type { BuildingType } from '../config/buildings';
+import type { PowerId } from '../config/powers';
+
+export type GameMode = 'classico' | 'ascensao';
+
+/** Um assento humano numa partida com vários jogadores. */
+export interface SeatSpec {
+  name: string;
+  style: number;
+  /** carta de potência escolhida (modo Ascensão) */
+  power?: PowerId | null;
+}
 
 export type VictoryMode = 'dominio' | 'eliminacao' | 'pontos';
 
@@ -20,6 +31,21 @@ export interface MatchSettings {
   humanName: string;
   /** estilo (pedra/padrão) escolhido pelo jogador humano */
   humanStyle: number;
+  /** clássico (padrão) ou Ascensão (cartas de potência) */
+  mode?: GameMode;
+  /** vários humanos (multijogador); substitui humanName/humanStyle */
+  seats?: SeatSpec[];
+}
+
+export interface PowerState {
+  id: PowerId;
+  /** instante em que o decreto fica pronto de novo */
+  readyAtS: number;
+  /** zonas econômicas especiais (Socialismo de Mercado) */
+  zones: number[];
+  /** níveis de obra concluídos (Tecnocracia) */
+  innovation: number;
+  uses: number;
 }
 
 export interface EconBreakdown {
@@ -63,6 +89,10 @@ export interface PlayerState {
   botMemory: Record<string, number>;
   /** recargas genéricas (propostas recusadas etc.): chave -> tempo */
   cooldowns: Record<string, number>;
+  /** carta de potência (modo Ascensão) */
+  power: PowerState | null;
+  /** efeitos temporários (lei marcial, sanções...): chave -> fim */
+  effects: Record<string, number>;
 }
 
 export interface Construction {
